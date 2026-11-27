@@ -30,9 +30,23 @@ CACHE = ROOT / "cache"
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 COLOR_CLASS = {"#40c040": "c-item", "#c080c0": "c-name", "#ff99cc": "c-note", "#99ccff": "c-head"}
+# Class-based colour coding used by the Cold Steel pages (rows of a summary table, monster names).
+ROW_CLASS = {"point_text": "c-head", "item_text": "c-item", "recipe_text": "c-note",
+             "monster_text": "c-monster", "fish_text": "c-fish"}
 # Inline/block tags kept as they are. Anything else is unwrapped (children kept) or replaced.
 KEEP = {"strong", "em", "u", "span", "ul", "ol", "li"}
-BOX_KIND = {"main_quest_border": "moon", "sub_quest_border": "star", "hidden_quest_border": "sun", "boss_border": "boss"}
+TABLE_TAGS = {"table", "caption", "thead", "tbody", "tr", "td", "th"}
+BOX_KIND = {
+    "main_quest_border": "main", "sub_quest_border": "sub", "hidden_quest_border": "hidden",
+    "boss_border": "boss", "box_border": "box", "fish_border": "fish",
+    "monster_border": "monster", "tips_border": "tips",
+    # the Zero KAI page repeats the same kinds with a "sub_" style prefix
+    "sub_boss_border": "boss", "sub_box_border": "box", "sub_fish_border": "fish",
+    "sub_monster_border": "monster", "sub_tips_border": "tips",
+    "sub_hidden_quest_border": "hidden", "sub_sub_quest_border": "sub",
+}
+# kinds that build the checklist tab (3rd's doors); every other box only renders in the chapter body
+CHECKLIST_KINDS = {"moon", "star", "sun"}
 BLOCK_TAGS = {"p", "div", "section", "h5", "h6", "ul", "ol", "li", "figure"}
 # A reward clause: a reward verb near the start of its clause, with something after it.
 CLAUSE_BREAK = r"[，。；：:]"
@@ -40,7 +54,11 @@ REWARD_RE = re.compile(rf"(?:^|({CLAUSE_BREAK}))([^，。；：:\n]{{0,14}}?)(�
 
 
 def http_get(url, referer):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": referer})
+    # paths on the CDN may contain non-ASCII (Chinese) characters; percent-encode those
+    parts = urllib.request.urlparse(url)
+    path = urllib.request.quote(parts.path, safe="/%:@!$&'()*+,;=~")
+    fixed = urllib.request.urlunparse((parts.scheme, parts.netloc, path, parts.params, parts.query, parts.fragment))
+    req = urllib.request.Request(fixed, headers={"User-Agent": UA, "Referer": referer})
     with urllib.request.urlopen(req, timeout=60) as resp:
         return resp.read()
 
@@ -142,6 +160,10 @@ class Sanitizer:
                 flush()
                 buf_out, buf_text = [], []
                 self.figure(child, out, text)
+            elif isinstance(child, Tag) and child.name == "table":
+                flush()  # a table never lives inside a paragraph
+                buf_out, buf_text = [], []
+                self.tag(child, out, text)
             else:
                 self.walk_one(child, buf_out, buf_text)
         flush()
@@ -175,11 +197,26 @@ class Sanitizer:
         if name == "p":
             self.paragraph(t, out, text)
             return
+        if name in TABLE_TAGS:
+            cls = ""
+            if name == "tr" or name == "span":
+                mapped = [ROW_CLASS[c] for c in classes if c in ROW_CLASS]
+                cls = f' class="{" ".join(mapped)}"' if mapped else ""
+            if name in ("table", "caption", "tr"):
+                text.append("\n")
+            out.append(f"<{name}{cls}>")
+            self.walk(t, out, text)
+            out.append(f"</{name}>")
+            if name in ("table", "caption", "tr"):
+                text.append("\n")
+            return
         if name in KEEP:
             cls = ""
             if name == "span":
                 color = self.style_color(t)
-                cls = f' class="{COLOR_CLASS[color]}"' if color in COLOR_CLASS else ""
+                mapped = [ROW_CLASS[c] for c in classes if c in ROW_CLASS]
+                names = ([COLOR_CLASS[color]] if color in COLOR_CLASS else []) + mapped
+                cls = f' class="{" ".join(names)}"' if names else ""
             if name in BLOCK_TAGS:
                 text.append("\n")
             out.append(f"<{name}{cls}>")
@@ -240,19 +277,39 @@ class Sanitizer:
         anchor = self.next_id()  # before the body, so nested boxes number in document order
         body = t.find("div", class_="collapseomatic_content", recursive=False)
         inner, body_text = self.clean(body if body is not None else t)
+        # the excerpt div(s) next to the box header ("DP：3" / "回报后总DP：8") belong to the body;
+        # Zero KAI adds a hidden "swapexcerpt" with the expanded version of the same line
+        excerpt = t.find("div", class_="collapseomatic_excerpt", recursive=False)
+        swap = t.find("div", id=re.compile("^swapexcerpt-"), recursive=False)
+        parts_html, parts_text = [], []
+        for div in (excerpt, swap):
+            if div is None:
+                continue
+            div_html, div_text = self.clean(div)
+            div_text = div_text.strip()
+            if div_text:
+                parts_html.append(div_html.strip())
+                parts_text.append(div_text)
+        if parts_html:
+            # spans joined by a CSS pseudo-element, so no extra characters enter the text
+            spans = "".join(f"<span>{p}</span>" for p in parts_html)
+            inner += f'<p class="box-excerpt">{spans}</p>'
+            body_text = f"{body_text}\n{' | '.join(parts_text)}\n"
         text.append(title + "\n")
         out.append(f'<section class="box box-{kind}" data-kind="{kind}" id="{anchor}">')
         out.append(f'<h5 class="box-h">{html.escape(title)}</h5>')
         out.append(f'<div class="box-b">{inner}</div></section>')
         text.append(body_text + "\n")
+        if kind not in CHECKLIST_KINDS and kind != "boss":
+            return  # checklist items (doors) and boss fights only go into the index
         entry = {"id": anchor, "kind": kind, "title": title, "chapter": self.chapter_no}
         ls = lines(body_text)
-        if kind != "boss":
+        if kind == "boss":
+            entry["snippet"] = ls[0] if ls else ""
+        else:
             entry["name"] = re.sub(r"^支线任务\s*[:：]?", "", title).strip("【】")
             entry["condition"] = next((ln.split("：", 1)[-1].split(":", 1)[-1].strip() for ln in ls if re.match(r"^开启条件\s*[:：]", ln)), "")
             entry["reward"] = self.reward(ls)
-        else:
-            entry["snippet"] = ls[0] if ls else ""
         self.index.append(entry)
 
     @staticmethod
@@ -285,13 +342,16 @@ class Sanitizer:
 
 
 def download_images(gid, url, images, refresh):
-    """Download every image in both variants, then keep the smaller valid full-size copy
-    (normalised to the right extension: some ".jpg" URLs on the CDN actually serve WebP)."""
+    """Download every image in both variants, then keep the smaller valid copy.
+    Prefers the recorded full-size dimensions; when no variant matches them (the site
+    sometimes records thumbnail sizes), the largest usable variant wins."""
     from PIL import Image
 
     folder = CACHE / "img" / gid
     folder.mkdir(parents=True, exist_ok=True)
     for stem, info in images.items():
+        exact = None
+        fallback = None
         for key in ("full", "webp"):
             src = info[key]
             if not src:
@@ -307,14 +367,23 @@ def download_images(gid, url, images, refresh):
             except Exception as exc:  # noqa: BLE001 - a broken download just drops out of the contest
                 print(f"  image variant unusable: {target.name}: {exc}", file=sys.stderr)
                 continue
-            if size != (info["w"], info["h"]):
-                print(f"  image variant skipped ({size[0]}x{size[1]} instead of {info['w']}x{info['h']}): {target.name}", file=sys.stderr)
+            if fmt not in ("JPEG", "WEBP"):
                 continue
-            if fmt not in ("JPEG", "WEBP") or (info.get("bytes") is not None and info["bytes"] <= target.stat().st_size):
-                continue
-            info.update(file=target.name, bytes=target.stat().st_size, mime="image/jpeg" if fmt == "JPEG" else "image/webp")
-        if "file" not in info:
+            cand = {"file": target.name, "bytes": target.stat().st_size,
+                    "mime": "image/jpeg" if fmt == "JPEG" else "image/webp", "size": size}
+            if size == (info["w"], info["h"]):
+                if exact is None or cand["bytes"] < exact["bytes"]:
+                    exact = cand
+            elif (fallback is None or size[0] * size[1] > fallback["size"][0] * fallback["size"][1]
+                    or (size == fallback["size"] and cand["bytes"] < fallback["bytes"])):
+                fallback = cand
+        chosen = exact or fallback
+        if chosen is None:
             sys.exit(f"no usable full-size image for {stem}")
+        if exact is None:
+            print(f"  {stem}: site records {info['w']}x{info['h']}, no matching variant, using {chosen['size'][0]}x{chosen['size'][1]}")
+            info["w"], info["h"] = chosen["size"]
+        info.update(file=chosen["file"], bytes=chosen["bytes"], mime=chosen["mime"])
     return images
 
 

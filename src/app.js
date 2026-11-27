@@ -2,19 +2,21 @@
 (function () {
   "use strict";
 
+  const PALETTE = ["#c25f4a", "#3f8f6b", "#b8862e", "#4a7cc9", "#905fc0", "#2f8f8a"];
   const GUIDES = (window.GUIDES || []).map(prepareGuide);
-  const NOTES = window.NOTES || null;
+  GUIDES.forEach((g, i) => { if (!g.color) g.color = PALETTE[i % PALETTE.length]; });
+  const NOTES = window.NOTES || {}; // guide id -> { tabs, rows } in the generic entry format
+  const GIFTS = window.GIFTS || {}; // guide id -> { rows } of gift items
   const IMAGES = window.IMAGES || {};
   const KEY = "trails-reader.v1";
   const BLOCKS = "p, li, .box-h"; // indexable blocks of a chapter, in document order
   const FONT_SCALES = [0.9, 1, 1.12, 1.25];
   const FONT_NAMES = ["小", "标准", "大", "特大"];
   const THEMES = [["auto", "跟随系统"], ["light", "浅色"], ["dark", "深色"]];
-  const KINDS = { boss: "target", moon: "moon", star: "star", sun: "sun" };
+  const KINDS = { boss: "target", moon: "moon", star: "star", sun: "sun",
+                  main: "flag", sub: "list", hidden: "eye", box: "chest",
+                  fish: "fish", monster: "claw", tips: "bulb" };
   const KIND_LABEL = { moon: "月之门", star: "星之门", sun: "太阳之门" };
-  const NOTE_TABS = [["battle", "战斗", "target"], ["books", "书籍", "book"], ["cooking", "料理", "dish"]];
-  const NOTE_LABEL = { battle: "战斗", books: "书籍", cooking: "料理" };
-  const TABS = [["read", "阅读", "book"], ["doors", "之门", "door"], ["notes", "笔记", "notes"]];
   const OVERLAYS = ["search", "settings", "picker", "viewer"]; // bottom → top
 
   /* ---------- content shaping ---------- */
@@ -27,8 +29,8 @@
     return Object.assign({}, g, { sections, chapters: g.chapters.map(prepareChapter) });
   }
   function prepareChapter(c) {
-    const m = /^(第.+?话)\s+(.+)$/.exec(c.title);
-    return Object.assign(m ? { label: m[1], name: m[2] } : { label: "前言", name: c.title }, { html: c.html });
+    const m = /^(第.+?[章话部]|序[幕章]|断章|前日谈|最终[话幕])\s+(.+)$/.exec(c.title);
+    return Object.assign(m ? { label: m[1], name: m[2] } : { label: "", name: c.title }, { html: c.html });
   }
 
   /* ---------- saved state ---------- */
@@ -46,6 +48,7 @@
   const saved = readAll();
   const S = {
     guide: GUIDES.some(g => g.id === saved.guide) ? saved.guide : GUIDES[0].id,
+    home: true,                 // every launch opens the game picker
     tab: "read",
     chapter: 0,
     font: FONT_SCALES[saved.font] ? saved.font : 1,
@@ -54,19 +57,10 @@
     read: saved.read || {},     // guide id -> chapters marked as read
     done: saved.done || {},     // guide id -> ids of doors / boss fights ticked off
     drawer: false,
-    openChapters: {},
+    openChapters: {},           // guide id -> { chapter index: expanded }
     onlyTodo: false,
-    notesTab: NOTE_TABS.some(t => t[0] === saved.notesTab) ? saved.notesTab : "battle",
-    battleFilter: "all",
-    cookingFilter: "all",
-    openBattles: {},
+    notes: saved.notes && typeof saved.notes === "object" ? saved.notes : {}, // guide id -> filters / tab / open rows
   };
-  if (NOTES) {
-    if (!NOTES.battle.chapters.some(c => c.key === saved.battleFilter)) saved.battleFilter = "all";
-    if (saved.battleFilter) S.battleFilter = saved.battleFilter;
-    if (!NOTES.cooking.types.some(t => t.key === saved.cookingFilter)) saved.cookingFilter = "all";
-    if (saved.cookingFilter) S.cookingFilter = saved.cookingFilter;
-  }
   const guide = () => GUIDES.filter(g => g.id === S.guide)[0];
   const isRead = (g, i) => (S.read[g.id] || []).indexOf(i) >= 0;
   const isDone = (g, id) => (S.done[g.id] || []).indexOf(id) >= 0;
@@ -77,6 +71,32 @@
     S[map][g.id] = list;
     persist(map, S[map]);
   }
+  function notesState(gid) {
+    let ns = S.notes[gid];
+    if (ns && ns.battleFilter !== undefined) { // pre-generic layout: flat per-tab fields
+      const filters = {};
+      if (ns.battleFilter && ns.battleFilter !== "all") filters.chapter = ns.battleFilter;
+      if (ns.cookingFilter && ns.cookingFilter !== "all") filters.type = ns.cookingFilter;
+      ns = { tab: ns.tab, filters, open: ns.openBattles || {} };
+      S.notes[gid] = ns;
+    }
+    const n = NOTES[gid];
+    if (!ns) {
+      ns = { tab: n ? n.tabs[0].key : "", filters: {}, open: {} };
+      if (n) { // carry over filters saved before the generic layout
+        if (n.tabs.some(t => t.key === saved.notesTab)) ns.tab = saved.notesTab;
+        const tabDef = n.tabs.find(t => t.key === ns.tab);
+        (tabDef ? tabDef.filters : []).forEach(f => {
+          const old = f.key === "chapter" ? saved.battleFilter : f.key === "type" ? saved.cookingFilter : "";
+          if (old && (old === "all" || f.options.some(o => o.key === old))) ns.filters[f.key] = old;
+        });
+      }
+      S.notes[gid] = ns;
+    }
+    if (n && !n.tabs.some(t => t.key === ns.tab)) ns.tab = n.tabs[0].key; // data changed between builds
+    return ns;
+  }
+  function openChapters() { return S.openChapters[S.guide] || (S.openChapters[S.guide] = {}); }
 
   /* ---------- tiny DOM helpers ---------- */
   const $ = (sel, root) => (root || document).querySelector(sel);
@@ -93,7 +113,8 @@
     });
     for (let i = 2; i < arguments.length; i++) {
       const kid = arguments[i];
-      if (kid != null && kid !== false) node.append(kid);
+      if (Array.isArray(kid)) kid.forEach(k => { if (k != null && k !== false) node.append(k); });
+      else if (kid != null && kid !== false) node.append(kid);
     }
     return node;
   }
@@ -108,6 +129,14 @@
     door: "M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3.5 21h17M14.5 12.2v.8",
     notes: "M5 3h11l4 4v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM16 3v4h4M8.5 12h7M8.5 16h5",
     dish: "M4 11h16M6 11a6 6 0 0 1 12 0M3.5 15.5h17M5 15.5c0 1.5 1 3 2.5 3h9c1.5 0 2.5-1.5 2.5-3M12 3v1.5",
+    gift: "M4 8.5h16v4H4zM5.5 12.5V20h13v-7.5M12 8.5V20M12 8.5C9.5 8.5 7.5 7.5 7.5 6 7.5 4.6 8.6 3.5 10 3.5c1.6 0 2 2.5 2 5 0-2.5.4-5 2-5 1.4 0 2.5 1.1 2.5 2.5 0 1.5-2 2.5-4.5 2.5",
+    flag: "M6 21V3.5M6 4h11l-2.3 3.5L17 11H6",
+    list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+    eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+    chest: "M4 8h16v12H4zM2.5 8L5 4h14l2.5 4M10 12h4v3h-4z",
+    fish: "M3 12c2-3.5 5.3-5.5 9-5.5 3.4 0 6.4 2 8.5 5.5-2.1 3.5-5.1 5.5-8.5 5.5-3.7 0-7-2-9-5.5zM16.5 8.5L20.5 5v14l-4-3.5",
+    claw: "M6 3l2.5 18M12 3l1.5 18M18 3l-2.5 18",
+    bulb: "M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.7 10.7c.9.7 1.7 1.9 1.7 3h4c0-1.1.8-2.3 1.7-3A6 6 0 0 0 12 3z",
     target: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 1.5V4M12 20v2.5M1.5 12H4M20 12h2.5",
     moon: { d: "M20.5 14.6A9 9 0 0 1 9.4 3.5a9 9 0 1 0 11.1 11.1z", fill: true },
     star: { d: "M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.3-5.7-3.1-5.7 3.1 1.2-6.3-4.7-4.4 6.4-.8z", fill: true },
@@ -153,11 +182,15 @@
 
   /* ---------- reading view ---------- */
   const resolveImages = html => html.replace(/src="img:\/\/([^"]+)"/g, (m, key) => 'src="' + (IMAGES[key] || "") + '"');
+  const resolveImage = key => IMAGES[String(key).replace(/^img:\/\//, "")] || key; // for a bare img:// key (note icons)
 
   function renderChapter(view, g) {
     const ch = g.chapters[S.chapter];
+    const head = h("header", { class: "ch-head" });
+    if (ch.label) head.append(h("div", { class: "label", text: ch.label }));
+    head.append(h("h1", { text: ch.name }));
     const article = h("article", { class: "article" },
-      h("header", { class: "ch-head" }, h("div", { class: "label", text: ch.label }), h("h1", { text: ch.name })),
+      head,
       h("div", { class: "article-body", html: resolveImages(ch.html) }),
       chapterEnd(g));
     view.textContent = "";
@@ -167,6 +200,7 @@
       const title = head.textContent;
       head.textContent = "";
       head.append(icon(KINDS[box.dataset.kind]), h("span", { class: "box-title", text: title }), icon("chevron-down", "chev"));
+      box.classList.add("closed"); // every box starts collapsed; tap the header to open it
     });
     $$(".fig", article).forEach(fig => fig.append(h("span", { class: "zoom" }, icon("zoom-in"))));
     $$(BLOCKS, $(".article-body", article)).forEach((block, i) => { block.dataset.b = i; });
@@ -295,34 +329,33 @@
     view.scrollTop = 0;
   }
 
-  /* ---------- notes: battle / books / cooking ---------- */
-  const shortChapter = ch => (ch.startsWith("第") ? ch.slice(0, 3) : ch.indexOf(" ") > 0 ? ch.slice(0, ch.indexOf(" ")) : ch);
-
-  function kv(pairs) {
-    const wrap = h("div", { class: "kvs" });
-    pairs.forEach(p => wrap.append(h("span", { class: "kv" + (p.v === "-" ? " none" : "") }, h("b", { text: p.l }), p.v)));
-    return wrap;
-  }
-
-  function battleEntry(r) {
-    const open = !!S.openBattles[r.id];
-    const entry = h("div", { class: "nentry" + (open ? " open" : ""), id: "battle-" + r.id },
-      h("button", { class: "nrow", onclick: () => { S.openBattles[r.id] = !open; renderNotes($("#view"), true); } },
+  /* ---------- notes: generic tabbed lists ---------- */
+  function noteEntry(ns, r) {
+    const open = !!ns.open[r.id] && !!(r.detail && r.detail.length);
+    const entry = h("div", { class: "nentry" + (open ? " open" : ""), id: "note-" + ns.tab + "-" + r.id },
+      h("button", { class: "nrow", onclick: () => { ns.open[r.id] = !open; renderNotes($("#view"), true); } },
+        r.icon ? h("img", { class: "n-icon", src: resolveImage(r.icon), alt: "" }) : null,
         h("span", { class: "n-main" },
-          h("span", { class: "n-title" }, h("span", { class: "n-name", text: r.name }), h("span", { class: "chip", text: shortChapter(r.chapter) })),
-          h("span", { class: "n-sub", text: r.place + (r.level ? " · Lv" + r.level : "") })),
-        icon(open ? "chevron-down" : "chevron-right", "chev")));
+          h("span", { class: "n-title" },
+            h("span", { class: "n-name", text: r.name }),
+            r.chip ? h("span", { class: "chip", text: r.chip }) : null),
+          (r.sub || []).filter(Boolean).map(line => h("span", { class: "n-sub", text: line }))),
+        r.detail && r.detail.length ? icon(open ? "chevron-down" : "chevron-right", "chev") : null));
     if (open) {
       const detail = h("div", { class: "n-detail" });
-      detail.append(h("div", { class: "n-line" }, h("b", { text: "掉落物" }), r.drops.length ? r.drops.join("、") : "—"));
-      detail.append(h("div", { class: "n-cols" },
-        h("div", { class: "n-stat" }, h("b", { text: "HP / STR / DEF" }), r.hsd || "—"),
-        h("div", { class: "n-stat" }, h("b", { text: "ATS / ADF / SPD" }), r.asd || "—"),
-        h("div", { class: "n-stat" }, h("b", { text: "EXP" }), r.exp || "—")));
-      detail.append(h("div", { class: "n-line" }, h("b", { text: "属性有效率" }), kv(r.eff)));
-      r.status.forEach(group => detail.append(h("div", { class: "n-line" }, h("b", { text: group.group }), kv(group.items))));
-      detail.append(h("div", { class: "n-line" }, h("b", { text: "能力降低" }), kv(r.debuff)));
-      detail.append(h("div", { class: "n-line" }, h("b", { text: "耀晶片" }), kv(r.septium)));
+      r.detail.forEach(block => {
+        if (block.grid) {
+          const cols = h("div", { class: "n-cols" });
+          block.grid.forEach(cell => cols.append(h("div", { class: "n-stat" }, h("b", { text: cell.b }), cell.text || "—")));
+          detail.append(cols);
+        } else if (block.kv) {
+          const kvs = h("div", { class: "kvs" });
+          block.kv.forEach(pair => kvs.append(h("span", { class: "kv" + (pair[1] === "-" ? " none" : "") }, h("b", { text: pair[0] }), pair[1])));
+          detail.append(h("div", { class: "n-line" }, h("b", { text: block.label }), kvs));
+        } else {
+          detail.append(h("div", { class: "n-line" }, h("b", { text: block.label }), block.text || "—"));
+        }
+      });
       entry.append(detail);
     }
     return entry;
@@ -330,50 +363,76 @@
 
   function renderNotes(view, keepScroll) {
     const at = keepScroll ? view.scrollTop : 0;
+    const g = guide();
+    const n = NOTES[g.id];
     const wrap = h("div", { class: "notes" });
-    const subs = h("div", { class: "subtabs" });
-    NOTE_TABS.forEach(([id, label]) => subs.append(h("button", {
-      class: "subtab" + (S.notesTab === id ? " active" : ""),
-      onclick: () => { S.notesTab = id; persist("notesTab", id); render(); },
-    }, label)));
-    wrap.append(subs);
-    if (!NOTES) {
-      wrap.append(h("div", { class: "hint", text: "笔记内容缺失，请重新运行 tools/fetch_notes.py。" }));
+    if (!n) {
+      wrap.append(h("div", { class: "hint", text: "这部作品还没有笔记内容。" }));
       view.textContent = "";
       view.append(wrap);
       return;
     }
-    if (S.notesTab === "battle") {
-      const rows = S.battleFilter === "all" ? NOTES.battle.rows : NOTES.battle.rows.filter(r => r.chapter === S.battleFilter);
-      wrap.append(h("div", { class: "list-top" },
-        h("span", null, h("b", { text: rows.length + " / " + NOTES.battle.rows.length }), " 条记录"),
+    const ns = notesState(g.id);
+    const subs = h("div", { class: "subtabs" });
+    n.tabs.forEach(t => subs.append(h("button", {
+      class: "subtab" + (ns.tab === t.key ? " active" : ""),
+      onclick: () => { ns.tab = t.key; persist("notes", S.notes); render(); },
+    }, t.label)));
+    wrap.append(subs);
+    const tabDef = n.tabs.find(t => t.key === ns.tab);
+    const all = n.rows[ns.tab] || [];
+    const rows = all.filter(r => !tabDef.filters.some(f => {
+      const v = ns.filters[f.key];
+      return v && v !== "all" && (!r.filter || r.filter[f.key] !== v);
+    }));
+    const top = h("div", { class: "list-top" }, h("span", null, h("b", { text: rows.length + " / " + all.length }), " 条记录"));
+    tabDef.filters.forEach(f => {
+      const cur = ns.filters[f.key] || "all";
+      const curLabel = cur === "all" ? "全部" : ((f.options.find(o => o.key === cur) || {}).label || cur);
+      top.append(h("button", {
+        class: "filter" + (cur !== "all" ? " on" : ""),
+        onclick: () => openNoteFilter(tabDef, f),
+      }, icon("filter"), f.label + "：" + curLabel));
+    });
+    wrap.append(top);
+    rows.forEach(r => wrap.append(noteEntry(ns, r)));
+    view.textContent = "";
+    view.append(wrap);
+    view.scrollTop = at;
+  }
+
+  /* ---------- gifts: checklist of presents for 冷钢3 ---------- */
+  function renderGifts(view, keepScroll) {
+    const at = keepScroll ? view.scrollTop : 0;
+    const g = guide();
+    const gifts = GIFTS[g.id] ? GIFTS[g.id].rows : [];
+    const doneCount = gifts.filter(x => isDone(g, "gift-" + x.id)).length;
+    const shown = S.onlyTodo ? gifts.filter(x => !isDone(g, "gift-" + x.id)) : gifts;
+    const wrap = h("div", { class: "notes" },
+      h("div", { class: "list-top" },
+        h("span", null, h("b", { text: doneCount + " / " + gifts.length }), " 已送出"),
         h("button", {
-          class: "filter" + (S.battleFilter !== "all" ? " on" : ""),
-          onclick: openBattlePicker,
-        }, icon("filter"), S.battleFilter === "all" ? "章节：全部" : "章节：" + shortChapter(S.battleFilter))));
-      rows.forEach(r => wrap.append(battleEntry(r)));
-    } else if (S.notesTab === "books") {
-      wrap.append(h("div", { class: "list-top" }, h("span", null, "共 ", h("b", { text: NOTES.books.length }), " 本")));
-      NOTES.books.forEach(bk => wrap.append(h("div", { class: "nentry", id: "books-" + bk.id },
+          class: "filter" + (S.onlyTodo ? " on" : ""),
+          onclick: () => { S.onlyTodo = !S.onlyTodo; render(); },
+        }, icon("filter"), S.onlyTodo ? "显示全部" : "只看未送")));
+    shown.forEach(x => {
+      const done = isDone(g, "gift-" + x.id);
+      wrap.append(h("div", { class: "nentry gift" + (done ? " done" : ""), id: "gift-" + x.id },
+        h("button", {
+          class: "check" + (done ? " done" : ""),
+          "aria-label": done ? "取消已送标记" : "标记为已送",
+          onclick: event => { event.stopPropagation(); toggle("done", g, "gift-" + x.id); render(); },
+        }, done ? icon("check") : null),
         h("div", { class: "nrow static" },
           h("span", { class: "n-main" },
-            h("span", { class: "n-name", text: "《" + bk.title + "》" }),
-            h("span", { class: "n-sub", text: bk.when }),
-            h("span", { class: "n-sub", text: bk.how }))))));
-    } else {
-      const rows = S.cookingFilter === "all" ? NOTES.cooking.rows : NOTES.cooking.rows.filter(c => c.type === S.cookingFilter);
-      wrap.append(h("div", { class: "list-top" },
-        h("span", null, h("b", { text: rows.length + " / " + NOTES.cooking.rows.length }), " 道料理"),
-        h("button", {
-          class: "filter" + (S.cookingFilter !== "all" ? " on" : ""),
-          onclick: openCookingPicker,
-        }, icon("filter"), S.cookingFilter === "all" ? "类型：全部" : "类型：" + S.cookingFilter)));
-      rows.forEach(c => wrap.append(h("div", { class: "nentry", id: "cooking-" + c.id },
-        h("div", { class: "nrow static" },
-          h("span", { class: "n-main" },
-            h("span", { class: "n-title" }, h("span", { class: "n-name", text: c.name }), h("span", { class: "chip", text: c.type })),
-            h("span", { class: "n-sub", text: c.when + " · " + c.how }))))));
-    }
+            h("span", { class: "n-title" },
+              h("span", { class: "n-name", text: x.name }),
+              h("span", { class: "chip", text: x.who })),
+            h("span", { class: "n-sub", text: (x.price === "0" ? "不可购买" : x.price + " 米拉") + " · " + x.when }),
+            h("span", { class: "n-sub", text: x.how }),
+            h("span", { class: "n-sub", text: x.effect })))));
+    });
+    if (!shown.length) wrap.append(h("div", { class: "list-end", text: doneCount ? "全部礼物都已送出" : "暂无内容" }));
     view.textContent = "";
     view.append(wrap);
     view.scrollTop = at;
@@ -392,34 +451,31 @@
     openOverlay("picker");
   }
 
-  function openBattlePicker() {
-    const options = [{ key: "all", label: "全部章节", count: NOTES.battle.rows.length }]
-      .concat(NOTES.battle.chapters.map(c => ({ key: c.key, label: c.label, count: c.count })));
-    openPicker("按出现章节筛选", options, S.battleFilter, key => {
-      S.battleFilter = key;
-      persist("battleFilter", key);
-      render();
-    });
+  function openNoteFilter(tabDef, f) {
+    const ns = notesState(guide().id);
+    const all = (NOTES[guide().id].rows[tabDef.key] || []).length;
+    openPicker("按" + f.label + "筛选", [{ key: "all", label: "全部", count: all }].concat(f.options),
+      ns.filters[f.key] || "all", key => {
+        ns.filters[f.key] = key;
+        persist("notes", S.notes);
+        render();
+      });
   }
 
-  function openCookingPicker() {
-    const options = [{ key: "all", label: "全部类型", count: NOTES.cooking.rows.length }]
-      .concat(NOTES.cooking.types.map(t => ({ key: t.key, label: t.label, count: t.count })));
-    openPicker("按料理类型筛选", options, S.cookingFilter, key => {
-      S.cookingFilter = key;
-      persist("cookingFilter", key);
-      render();
-    });
-  }
-
-  function openNotesHit(target) {
-    S.notesTab = target.tab;
-    persist("notesTab", target.tab);
-    if (target.tab === "battle" && S.battleFilter !== "all") { S.battleFilter = "all"; persist("battleFilter", "all"); }
-    if (target.tab === "cooking" && S.cookingFilter !== "all") { S.cookingFilter = "all"; persist("cookingFilter", "all"); }
-    S.tab = "notes";
+  function openNoteHit(jump) {
+    if (jump.tab === "gifts") {
+      S.tab = "gifts";
+    } else {
+      const n = NOTES[guide().id];
+      const ns = notesState(guide().id);
+      if (n && n.tabs.some(t => t.key === jump.sub)) ns.tab = jump.sub;
+      const tabDef = n && n.tabs.find(t => t.key === ns.tab);
+      (tabDef ? tabDef.filters : []).forEach(f => { ns.filters[f.key] = "all"; }); // so the hit stays visible
+      persist("notes", S.notes);
+      S.tab = "notes";
+    }
     render();
-    scrollToNode(document.getElementById(target.id));
+    scrollToNode(document.getElementById(jump.id));
   }
 
   /* ---------- drawer ---------- */
@@ -440,12 +496,13 @@
           "aria-label": read ? "取消已读标记" : "标记为已读",
           onclick: event => { event.stopPropagation(); toggle("read", g, i); render(); },
         }, read ? icon("check") : null)));
-    const row = h("div", { class: "ch-row" + (S.openChapters[i] ? " open" : "") + (i === S.chapter ? " current" : "") }, line);
+    const oc = openChapters();
+    const row = h("div", { class: "ch-row" + (oc[i] ? " open" : "") + (i === S.chapter ? " current" : "") }, line);
     if (sections.length) {
       line.append(h("button", {
         class: "expand",
-        "aria-label": S.openChapters[i] ? "收起小节" : "展开小节",
-        onclick: event => { event.stopPropagation(); S.openChapters[i] = !S.openChapters[i]; render(); },
+        "aria-label": oc[i] ? "收起小节" : "展开小节",
+        onclick: event => { event.stopPropagation(); oc[i] = !oc[i]; render(); },
       }, icon("chevron-right")));
       const secList = h("div", { class: "sec-list" });
       sections.forEach(e => {
@@ -460,16 +517,32 @@
   }
 
   function renderDrawer() {
+    if (S.home || !GUIDES.length) return;
     const g = guide();
     const readCount = g.chapters.filter((c, i) => isRead(g, i)).length;
-    const head = h("div", { class: "drawer-head" }, h("h2", null, g.game, h("small", { text: g.name })));
+    const head = h("div", { class: "drawer-head" },
+      h("button", { class: "home-link", onclick: goHome }, icon("arrow-left"), "选择轨迹"),
+      h("h2", null, g.game, h("small", { text: g.name })));
     if (GUIDES.length > 1) {
-      const picks = h("div", { class: "guide-picks" });
-      GUIDES.forEach(x => picks.append(h("button", {
-        class: "guide-pick" + (x.id === g.id ? " active" : ""),
-        onclick: () => switchGuide(x.id),
-      }, x.game + " " + x.name)));
-      head.append(picks);
+      const dd = h("div", { class: "guide-drop" });
+      const btn = h("button", {
+        class: "guide-drop-btn",
+        "aria-label": "切换作品",
+        onclick: event => { event.stopPropagation(); dd.classList.toggle("open"); },
+      },
+        h("span", { class: "gd-dot", style: "--gd:" + g.color }),
+        h("span", { class: "gd-label", text: g.game + " · " + g.name }),
+        icon("chevron-down", "chev"));
+      const list = h("div", { class: "guide-drop-list" });
+      GUIDES.forEach(x => list.append(h("button", {
+        class: "guide-drop-opt" + (x.id === g.id ? " active" : ""),
+        onclick: () => { dd.classList.remove("open"); switchGuide(x.id); },
+      },
+        h("span", { class: "gd-dot", style: "--gd:" + x.color }),
+        h("span", { class: "gd-label", text: x.game + " · " + x.name }),
+        x.id === g.id ? icon("check", "gd-check") : null)));
+      dd.append(btn, list);
+      head.append(dd);
     }
     head.append(
       h("div", { class: "progress", text: "已读 " + readCount + " / " + g.chapters.length + " 话" }),
@@ -500,44 +573,123 @@
     syncBack();
   }
 
+  /* ---------- home: pick a game ---------- */
+  function gameCard(g) {
+    const total = g.chapters.length;
+    const readCount = (S.read[g.id] || []).length;
+    const p = S.pos[g.id];
+    const ch = p ? g.chapters[Math.min(p.ch, total - 1)] : null;
+    const progress = [ch ? "读到 " + ch.label : "共 " + total + " 话", readCount ? "已读 " + readCount + " / " + total : ""]
+      .filter(Boolean).join(" · ");
+    return h("button", { class: "game-card", style: "--gc:" + g.color, onclick: () => enterGuide(g.id) },
+      h("span", { class: "gc-accent" }),
+      h("span", { class: "gc-main" },
+        h("span", { class: "gc-game", text: g.game }),
+        h("span", { class: "gc-name", text: g.name }),
+        h("span", { class: "gc-progress", text: progress })),
+      icon("chevron-right", "chev"));
+  }
+
+  function renderHome(view) {
+    const wrap = h("div", { class: "home" }, h("div", { class: "home-hint", text: "选择一部作品" }));
+    GUIDES.forEach(g => wrap.append(gameCard(g)));
+    if (!GUIDES.length) wrap.append(h("div", { class: "hint", text: "没有找到攻略内容，请先运行 tools/fetch_guide.py。" }));
+    view.textContent = "";
+    view.append(wrap);
+    view.scrollTop = 0;
+  }
+
+  function enterGuide(id) {
+    S.guide = id;
+    persist("guide", id);
+    const p = S.pos[id];
+    S.chapter = p ? Math.min(p.ch, guide().chapters.length - 1) : 0;
+    S.tab = "read";
+    S.openChapters = {};
+    S.home = false;
+    setDrawer(false);
+    render();
+  }
+
+  function goHome() {
+    S.home = true;
+    setDrawer(false);
+    render();
+  }
+
   /* ---------- frame ---------- */
   function renderTop() {
-    const g = guide();
     const title = $("#top-title");
     title.textContent = "";
+    if (S.home) {
+      title.append(h("span", { class: "t-name", text: "轨迹攻略" }));
+      return;
+    }
+    const g = guide();
     if (S.tab === "read") {
       const ch = g.chapters[S.chapter];
-      title.append(h("span", { class: "t-label", text: ch.label }), h("span", { class: "t-name", text: ch.name }));
+      if (ch.label) title.append(h("span", { class: "t-label", text: ch.label }));
+      title.append(h("span", { class: "t-name", text: ch.name }));
+    } else if (S.tab === "gifts") {
+      title.append(h("span", { class: "t-name", text: "礼物清单" }));
     } else if (S.tab === "notes") {
-      title.append(h("span", { class: "t-label", text: "笔记 ·" }), h("span", { class: "t-name", text: NOTE_LABEL[S.notesTab] }));
+      const n = NOTES[g.id];
+      const ns = notesState(g.id);
+      const tabDef = n && n.tabs.find(t => t.key === ns.tab);
+      title.append(h("span", { class: "t-label", text: "笔记 ·" }), h("span", { class: "t-name", text: tabDef ? tabDef.label : "" }));
     } else {
       title.append(h("span", { class: "t-name", text: "之门清单" }));
     }
   }
 
+  // Tabs depend on the game: 阅读 always, 之门 for checklist sections, 礼物/笔记 when that data exists.
+  function tabsFor(g) {
+    const tabs = [["read", "阅读", "book"]];
+    const checklist = g.sections.filter(e => KIND_LABEL[e.kind]); // door-like sections only (moon/star/sun)
+    if (checklist.length) tabs.push(["doors", "之门", "door"]);
+    if (GIFTS[g.id]) tabs.push(["gifts", "礼物", "gift"]);
+    if (NOTES[g.id]) tabs.push(["notes", "笔记", "notes"]);
+    return tabs;
+  }
+
   function renderTabs() {
-    const g = guide();
     const nav = $("#tabs");
     nav.textContent = "";
-    TABS.forEach(([id, label, ico]) => {
+    if (S.home) return;
+    const g = guide();
+    tabsFor(g).forEach(([id, label, ico]) => {
       const tab = h("button", { class: "tab" + (S.tab === id ? " active" : ""), onclick: () => setTab(id) }, icon(ico), h("span", { text: label }));
       if (id === "doors") {
-        const left = g.sections.filter(e => !isDone(g, e.id)).length;
+        const left = g.sections.filter(e => KIND_LABEL[e.kind] && !isDone(g, e.id)).length;
+        if (left) tab.append(h("span", { class: "badge", text: String(left) }));
+      } else if (id === "gifts") {
+        const rows = GIFTS[g.id] ? GIFTS[g.id].rows : [];
+        const left = rows.filter(x => !isDone(g, "gift-" + x.id)).length;
         if (left) tab.append(h("span", { class: "badge", text: String(left) }));
       }
       nav.append(tab);
     });
   }
 
-  function setTab(tab) { S.tab = tab; render(); }
+  function setTab(tab) {
+    if (!tabsFor(guide()).some(t => t[0] === tab)) tab = "read";
+    S.tab = tab;
+    render();
+  }
 
   function render() {
     const view = $("#view");
-    const g = guide();
+    document.body.classList.toggle("home", S.home);
     renderTop();
-    if (S.tab === "read") renderChapter(view, g);
-    else if (S.tab === "doors") renderList(view, g);
-    else renderNotes(view);
+    if (S.home) {
+      renderHome(view);
+    } else {
+      const g = guide();
+      if (S.tab === "read") renderChapter(view, g);
+      else if (S.tab === "doors") renderList(view, g);
+      else if (S.tab === "gifts") renderGifts(view);
+      else renderNotes(view);
+    }
     renderTabs();
     renderDrawer();
     syncBack();
@@ -558,13 +710,14 @@
     document.getElementById(id).classList.remove("open");
     syncBack();
   }
-  function canBack() { return !!topOverlay() || S.drawer || S.tab !== "read"; }
+  function canBack() { return !!topOverlay() || S.drawer || S.tab !== "read" || !S.home; }
   function goBack() {
     const overlay = topOverlay();
     if (overlay) { closeOverlay(overlay); return true; }
     if (S.drawer) { setDrawer(false); return true; }
-    if (S.tab !== "read") { setTab("read"); return true; }
-    return false;
+    if (!S.home && S.tab !== "read") { setTab("read"); return true; }
+    if (!S.home) { goHome(); return true; } // inside a game: back goes to the game picker
+    return false;                           // on the picker: let the system leave the app
   }
   function syncBack() {
     if (window.AndroidBridge && AndroidBridge.setCanBack) AndroidBridge.setCanBack(canBack());
@@ -572,32 +725,38 @@
   window.TrailsBack = goBack;
 
   /* ---------- search ---------- */
-  const searchIndex = [];
+  const searchIndex = {}; // guide id -> entries; searching stays inside the selected game
 
   function buildSearchIndex() {
     const tpl = document.createElement("template");
-    GUIDES.forEach(g => g.chapters.forEach((ch, ci) => {
-      tpl.innerHTML = ch.html;
-      $$(BLOCKS, tpl.content).forEach((block, bi) => {
-        const copy = block.cloneNode(true);
-        $$("br", copy).forEach(br => br.replaceWith(" · "));
-        searchIndex.push({ g: g.id, ch: ci, b: bi, text: copy.textContent.replace(/\s+/g, " ").trim() });
+    GUIDES.forEach(g => {
+      const items = [];
+      g.chapters.forEach((ch, ci) => {
+        tpl.innerHTML = ch.html;
+        $$(BLOCKS, tpl.content).forEach((block, bi) => {
+          const copy = block.cloneNode(true);
+          $$("br", copy).forEach(br => br.replaceWith(" · "));
+          items.push({ g: g.id, ch: ci, b: bi, text: copy.textContent.replace(/\s+/g, " ").trim() });
+        });
       });
-    }));
-    if (NOTES) {
-      NOTES.battle.rows.forEach(r => searchIndex.push({
-        notes: { tab: "battle", id: "battle-" + r.id }, where: "笔记 · 战斗",
-        text: [r.name, r.place, r.chapter, r.drops.join(" ")].join(" "),
-      }));
-      NOTES.books.forEach(bk => searchIndex.push({
-        notes: { tab: "books", id: "books-" + bk.id }, where: "笔记 · 书籍",
-        text: [bk.title, bk.when, bk.how].join(" "),
-      }));
-      NOTES.cooking.rows.forEach(c => searchIndex.push({
-        notes: { tab: "cooking", id: "cooking-" + c.id }, where: "笔记 · 料理",
-        text: [c.name, c.type, c.when, c.how].join(" "),
-      }));
-    }
+      const n = NOTES[g.id];
+      if (n) {
+        n.tabs.forEach(t => (n.rows[t.key] || []).forEach(r => items.push({
+          g: g.id, where: "笔记 · " + t.label,
+          jump: { tab: "notes", sub: t.key, id: "note-" + t.key + "-" + r.id },
+          text: [r.name, r.chip].concat(r.sub || []).filter(Boolean).join(" "),
+        })));
+      }
+      const gf = GIFTS[g.id];
+      if (gf) {
+        gf.rows.forEach(x => items.push({
+          g: g.id, where: "礼物 · " + x.who,
+          jump: { tab: "gifts", id: "gift-" + x.id },
+          text: [x.name, x.who, x.when, x.how, x.effect].filter(Boolean).join(" "),
+        }));
+      }
+      searchIndex[g.id] = items;
+    });
   }
 
   function snippet(text, terms) {
@@ -620,17 +779,17 @@
       out.append(h("div", { class: "hint", text: "输入关键词搜索攻略\n例如：暗物质 · 封印石 · 耀脉" }));
       return;
     }
-    const hits = searchIndex.filter(item => {
+    const hits = (searchIndex[S.guide] || []).filter(item => {
       const low = item.text.toLowerCase();
       return terms.every(t => low.indexOf(t) >= 0);
     });
     hits.slice(0, 80).forEach(item => {
-      const g = item.notes ? null : GUIDES.filter(x => x.id === item.g)[0];
+      const g = item.jump ? null : GUIDES.filter(x => x.id === item.g)[0];
       const ch = g ? g.chapters[item.ch] : null;
-      const where = item.notes ? item.where : (GUIDES.length > 1 ? g.game + " · " : "") + ch.label + " " + ch.name;
+      const where = item.jump ? item.where : ch.label + " " + ch.name;
       out.append(h("button", {
         class: "hit",
-        onclick: () => { closeOverlay("search"); if (item.notes) openNotesHit(item.notes); else openBlock(g, item.ch, item.b); },
+        onclick: () => { closeOverlay("search"); if (item.jump) openNoteHit(item.jump); else openBlock(g, item.ch, item.b); },
       },
         h("span", { class: "where", text: where }),
         h("span", { class: "text", html: snippet(item.text, terms) })));
@@ -643,7 +802,7 @@
   const external = { target: "_blank", rel: "noopener" };
 
   function aboutNode(g) {
-    const about = h("div", null,
+    const about = h("div", { class: "about-one" },
       h("p", null, "本应用是个人使用的离线阅读工具，非官方产品。攻略内容搬运自 ",
         h("a", Object.assign({ href: "https://trails-game.com/" }, external), "轨迹系列 – Cafe"),
         "，原作者 ", g.author || "（见原网页）", "。"),
@@ -680,7 +839,9 @@
     }, name)));
     const about = $("#about");
     about.textContent = "";
-    about.append(aboutNode(guide()));
+    // from the picker: show where every game's content comes from
+    if (S.home) GUIDES.forEach(g => about.append(aboutNode(g)));
+    else about.append(aboutNode(guide()));
   }
 
   /* ---------- image viewer (pinch / pan / swipe) ---------- */
@@ -816,21 +977,21 @@
 
   /* ---------- wiring ---------- */
   function init() {
-    if (!GUIDES.length) {
-      $("#view").textContent = "没有找到攻略内容，请先运行 tools/fetch_guide.py。";
-      return;
-    }
     $("#btn-menu").append(icon("menu"));
     $("#btn-search").append(icon("search"));
     $("#btn-settings").append(icon("sliders"));
     $("#btn-menu").addEventListener("click", () => setDrawer(!S.drawer));
-    $("#top-title").addEventListener("click", () => setDrawer(true));
+    $("#top-title").addEventListener("click", () => { if (!S.home) setDrawer(true); });
     $("#btn-search").addEventListener("click", () => {
       openOverlay("search");
       $("#search-input").focus();
     });
     $("#btn-settings").addEventListener("click", openSettings);
     $(".scrim").addEventListener("click", () => setDrawer(false));
+    // clicking anywhere else in the drawer closes an open game dropdown
+    $(".drawer").addEventListener("click", event => {
+      if (!event.target.closest(".guide-drop")) $$(".guide-drop.open").forEach(d => d.classList.remove("open"));
+    });
 
     const searchBack = $("#search .icon-btn");
     searchBack.append(icon("arrow-left"));
@@ -880,8 +1041,6 @@
     setupViewer();
     applyTheme();
     applyFont();
-    const p = S.pos[S.guide];
-    S.chapter = p ? Math.min(p.ch, guide().chapters.length - 1) : 0;
     render();
   }
 

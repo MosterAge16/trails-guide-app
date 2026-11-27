@@ -9,9 +9,17 @@ build/
 cache/*
 !cache/raw/
 cache/raw/*
-# notes-tables.json 例外：需要用浏览器手工抓取，保留在仓库里（见 tools/fetch_notes.py）
+# 要用浏览器手工抓取的原始数据保留在仓库里（见 tools/fetch_notes.py 头注释的取数方法）
 !cache/raw/notes-tables.json
+!cache/raw/cs3-notes-tables.json
+!cache/raw/cs4-notes-tables.json
+!cache/raw/zero-notes-tables.json
+!cache/raw/azure-notes-tables.json
+# 礼物表的来源页（可重新抓取，保留以便离线重建；零轨/碧轨没有礼物页）
+!cache/raw/cs3-data.html
+!cache/raw/cs4-data.html
 
 # ---- 系统杂物 ----
 Thumbs.db
 .DS_Store
+__pycache__/

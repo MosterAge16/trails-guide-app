@@ -9,6 +9,7 @@ Outputs
 """
 import base64
 import datetime
+import hashlib
 import json
 import re
 import shutil
@@ -18,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC, CACHE, DIST = ROOT / "src", ROOT / "cache", ROOT / "dist"
 SINGLE_FILE = DIST / "轨迹攻略.html"
-EXT = {"image/webp": ".webp", "image/jpeg": ".jpg"}
+EXT = {"image/webp": ".webp", "image/jpeg": ".jpg", "image/png": ".png"}
 
 
 def js_literal(obj):
@@ -37,12 +38,16 @@ def load_guides():
             print(f"skip {meta['id']}: no cached content, run tools/fetch_guide.py first", file=sys.stderr)
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
+        author = data.get("author", "")
+        if author == "请输入用户名":  # placeholder the site left in some pages' meta author
+            author = ""
         guides.append({
             "id": meta["id"],
             "game": meta["game"],
             "name": meta["name"],
+            "color": meta.get("color", ""),  # card accent on the game picker, palette fallback in the app
             "source": meta["url"],
-            "author": data.get("author", ""),
+            "author": author,
             "fetched": data.get("fetched", ""),
             "related": meta.get("related", []),
             "chapters": [{"title": c["title"], "html": c["html"]} for c in data["chapters"]],
@@ -54,12 +59,43 @@ def load_guides():
 
 
 def load_notes():
-    """The notes tables (battle / books / cooking) if tools/fetch_notes.py has produced them."""
-    path = CACHE / "content" / "3rd-notes.json"
-    if not path.exists():
-        print("no notes content (tools/fetch_notes.py), building without the notes tab data", file=sys.stderr)
-        return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Notes tables keyed by guide id. guides.json points a guide at its notes
+    content with "notes": "<content id>"; see tools/fetch_notes.py.
+    Also returns the notes' own illustrations (fish / card icons)."""
+    registry = json.loads((ROOT / "guides.json").read_text(encoding="utf-8"))
+    notes, files = {}, {}
+    for meta in registry:
+        nid = meta.get("notes")
+        if not nid:
+            continue
+        path = CACHE / "content" / (nid + ".json")
+        if not path.exists():
+            print(f"skip notes {nid}: no cached content (see tools/fetch_notes.py)", file=sys.stderr)
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        notes[meta["id"]] = data
+        for stem, info in (data.get("images") or {}).items():
+            key = str(Path(info["file"]).with_suffix("")).replace("\\", "/")
+            files[key] = (CACHE / "img" / info["file"], info["mime"])
+    if not notes:
+        print("no notes content, building without notes data", file=sys.stderr)
+    return notes, files
+
+
+def load_gifts():
+    """Gift lists keyed by guide id (guides.json "gifts": "<content id>")."""
+    registry = json.loads((ROOT / "guides.json").read_text(encoding="utf-8"))
+    gifts = {}
+    for meta in registry:
+        mid = meta.get("gifts")
+        if not mid:
+            continue
+        path = CACHE / "content" / (mid + ".json")
+        if not path.exists():
+            print(f"skip gifts {mid}: no cached content (see tools/fetch_notes.py)", file=sys.stderr)
+            continue
+        gifts[meta["id"]] = json.loads(path.read_text(encoding="utf-8"))
+    return gifts
 
 
 def main():
@@ -67,7 +103,9 @@ def main():
     guides, files = load_guides()
     if not guides:
         sys.exit("nothing to build")
-    notes = load_notes()
+    notes, note_files = load_notes()
+    files.update(note_files)
+    gifts = load_gifts()
     template = (SRC / "app.html").read_text(encoding="utf-8")
     css = (SRC / "app.css").read_text(encoding="utf-8")
     js = (SRC / "app.js").read_text(encoding="utf-8")
@@ -81,19 +119,25 @@ def main():
     if missing:
         sys.exit("images referenced but not downloaded: " + ", ".join(missing))
     build = datetime.date.today().isoformat()
-    notes_js = "" if notes is None else "window.NOTES=" + js_literal(notes) + ";\n"
+    notes_js = "window.NOTES=" + js_literal(notes) + ";\n"
+    gifts_js = "window.GIFTS=" + js_literal(gifts) + ";\n"
 
     # 1) folder variant: what the APK bundles
     www = DIST / "www"
-    if www.exists():
-        shutil.rmtree(www)
-    (www / "img").mkdir(parents=True)
+    try:
+        if www.exists():
+            shutil.rmtree(www)
+    except OSError as exc:
+        # a local preview server may be holding the folder; update in place instead
+        print(f"note: could not clear {www.relative_to(ROOT)} ({exc.strerror}); updating in place", file=sys.stderr)
+    (www / "img").mkdir(parents=True, exist_ok=True)
     paths = {}
-    for key, (src, mime) in files.items():
-        name = key.replace("/", "-") + EXT[mime]
+    for i, (key, (src, mime)) in enumerate(files.items()):
+        # hash the name: image stems may be non-ASCII and aapt2 is picky about asset paths
+        name = f"{i:03d}-{hashlib.md5(key.encode('utf-8')).hexdigest()[:10]}{EXT[mime]}"
         shutil.copyfile(src, www / "img" / name)
         paths[key] = "img/" + name
-    content = notes_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(paths) + ";\n"
+    content = notes_js + gifts_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(paths) + ";\n"
     (www / "content.js").write_text(content, encoding="utf-8")
     (www / "app.css").write_text(css, encoding="utf-8")
     (www / "app.js").write_text(js, encoding="utf-8")
@@ -106,7 +150,7 @@ def main():
         key: "data:" + mime + ";base64," + base64.b64encode(src.read_bytes()).decode("ascii")
         for key, (src, mime) in files.items()
     }
-    content = notes_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(embedded) + ";\n"
+    content = notes_js + gifts_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(embedded) + ";\n"
     head = "<style>\n" + css + "\n</style>"
     body = "<script>\n" + content + "\n</script>\n<script>\n" + js + "\n</script>"
     DIST.mkdir(parents=True, exist_ok=True)

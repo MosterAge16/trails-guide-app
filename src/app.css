@@ -18,10 +18,19 @@
   --c-name: #8439ad;
   --c-note: #cf2663;
   --c-head: #1f5fb0;
+  --c-monster: #b3261e;
+  --c-fish: #0e7490;
   --tint-boss: #fdecea; --ink-boss: #b3261e;
   --tint-moon: #e9ebfb; --ink-moon: #3d4fb5;
   --tint-star: #fdf2d3; --ink-star: #866100;
   --tint-sun: #fdecd8;  --ink-sun: #bf5310;
+  --tint-main: #e3edfb; --ink-main: #1f5fb0;
+  --tint-sub: #dff2ee;  --ink-sub: #0f766e;
+  --tint-hidden: #f3e9fa; --ink-hidden: #8439ad;
+  --tint-box: #f6eed7;  --ink-box: #8a6a10;
+  --tint-fish: #def0f6; --ink-fish: #0e7490;
+  --tint-monster: #fbe5df; --ink-monster: #a13d2c;
+  --tint-tips: #faf3d9; --ink-tips: #8d6d08;
 }
 :root[data-theme="dark"] {
   --bg: #111317;
@@ -40,10 +49,19 @@
   --c-name: #d8aaec;
   --c-note: #ff9fc6;
   --c-head: #8fc7ff;
+  --c-monster: #ff8f84;
+  --c-fish: #6fdcf2;
   --tint-boss: #3c2020; --ink-boss: #ff8f84;
   --tint-moon: #202541; --ink-moon: #b2bbff;
   --tint-star: #3b3215; --ink-star: #f1cb5e;
   --tint-sun: #3d2916;  --ink-sun: #ffad6e;
+  --tint-main: #1c2c46; --ink-main: #8fc7ff;
+  --tint-sub: #14322e;  --ink-sub: #6ee7d0;
+  --tint-hidden: #2c1f3d; --ink-hidden: #d8aaec;
+  --tint-box: #33290e;  --ink-box: #e6c566;
+  --tint-fish: #0e2e39; --ink-fish: #6fdcf2;
+  --tint-monster: #351f18; --ink-monster: #ff9e7e;
+  --tint-tips: #322a0e; --ink-tips: #ecd87a;
 }
 
 /* ---------- base ---------- */
@@ -122,6 +140,14 @@ a { color: var(--accent); }
 .c-name { color: var(--c-name); font-weight: 700; }
 .c-note { color: var(--c-note); font-weight: 700; }
 .c-head { color: var(--c-head); font-weight: 700; }
+.c-monster { color: var(--c-monster); font-weight: 700; }
+.c-fish { color: var(--c-fish); font-weight: 700; }
+/* summary tables (chapter score sheets etc. in the Cold Steel pages) */
+.article-body table { margin: 1.1rem 0; border-collapse: collapse; font-size: 0.88em; }
+.article-body caption { caption-side: top; font-weight: 700; padding-bottom: 6px; color: var(--c-head); }
+.article-body th, .article-body td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
+.article-body th { background: var(--surface-2); font-weight: 700; white-space: nowrap; }
+.article-body td { min-width: 4.5em; }
 .flash { animation: flash 1.8s ease-out; }
 @keyframes flash {
   from { background-color: var(--flash); box-shadow: 0 0 0 8px var(--flash); }
@@ -146,7 +172,18 @@ a { color: var(--accent); }
 .box.moon { --tint: var(--tint-moon); --tint-ink: var(--ink-moon); }
 .box.star { --tint: var(--tint-star); --tint-ink: var(--ink-star); }
 .box.sun  { --tint: var(--tint-sun);  --tint-ink: var(--ink-sun); }
+.box.main { --tint: var(--tint-main); --tint-ink: var(--ink-main); }
+.box.sub { --tint: var(--tint-sub); --tint-ink: var(--ink-sub); }
+.box.hidden { --tint: var(--tint-hidden); --tint-ink: var(--ink-hidden); }
+.box.box { --tint: var(--tint-box); --tint-ink: var(--ink-box); }
+.box.fish { --tint: var(--tint-fish); --tint-ink: var(--ink-fish); }
+.box.monster { --tint: var(--tint-monster); --tint-ink: var(--ink-monster); }
+.box.tips { --tint: var(--tint-tips); --tint-ink: var(--ink-tips); }
 .box-h { background: var(--tint); color: var(--tint-ink); }
+/* the "AP：4 | 分校充实度：3" line at the end of a quest box */
+.box-excerpt { margin: 0; padding: 0 14px 10px; color: var(--ink-2); font-weight: 600; }
+.box-excerpt span + span::before { content: "｜"; margin: 0 7px; opacity: 0.55; font-weight: 400; }
+.box .box-b > .box-excerpt { border-top: 1px dashed var(--line); padding-top: 8px; }
 
 .fig {
   position: relative; margin: 1.1rem 0 1.2rem; border-radius: 12px; overflow: hidden;
@@ -233,12 +270,28 @@ body.drawer-open .drawer { transform: none; }
 .drawer-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
 .drawer-head h2 { margin: 0; font-size: 17px; }
 .drawer-head h2 small { margin-left: 6px; color: var(--ink-2); font-weight: 600; }
-.guide-picks { display: flex; flex-wrap: wrap; margin-top: 10px; }
-.guide-pick {
-  margin: 0 8px 6px 0; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--line);
-  color: var(--ink-2); font-size: 13px; background: var(--bg);
+.guide-drop { position: relative; margin-top: 10px; }
+.guide-drop-btn {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 14px; text-align: left;
 }
-.guide-pick.active { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.guide-drop-btn .chev { width: 16px; height: 16px; margin-left: auto; color: var(--ink-3); flex: none; transition: transform 0.2s; }
+.guide-drop.open .guide-drop-btn .chev { transform: rotate(180deg); }
+.gd-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gd, var(--accent)); flex: none; }
+.gd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-drop-list {
+  display: none; position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 5;
+  padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28); overflow: hidden;
+}
+.guide-drop.open .guide-drop-list { display: block; }
+.guide-drop-opt {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 12px;
+  text-align: left; font-size: 14px; border-radius: 8px;
+}
+.guide-drop-opt:active { background: var(--surface-2); }
+.guide-drop-opt.active { color: var(--accent); font-weight: 700; }
+.guide-drop-opt .gd-check { width: 16px; height: 16px; margin-left: auto; flex: none; }
 .progress { margin-top: 10px; font-size: 13px; color: var(--ink-2); }
 .bar { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
@@ -327,17 +380,18 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 
 /* ---------- notes: battle / books / cooking ---------- */
 .subtabs {
-  display: flex; gap: 8px; padding: 12px 16px 10px; background: var(--bg);
+  display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 10px; background: var(--bg);
   position: sticky; top: 0; z-index: 2;
 }
 .subtab {
-  flex: 1; height: 38px; border-radius: 12px; border: 1px solid var(--line);
+  flex: 1 1 auto; min-width: 56px; height: 38px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--surface); color: var(--ink-2); font-size: 14px;
 }
 .subtab.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 .notes .list-top { padding-bottom: 8px; }
 .nentry { background: var(--surface); border-bottom: 1px solid var(--line); }
 .nentry:first-of-type { border-top: 1px solid var(--line); }
+.n-icon { height: 52px; max-width: 62px; object-fit: contain; margin-right: 10px; flex: none; }
 .nrow { display: flex; align-items: center; width: 100%; padding: 12px 14px; text-align: left; }
 .nrow .chev { width: 18px; height: 18px; margin-left: 10px; color: var(--ink-3); flex: none; }
 .n-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -359,6 +413,33 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .pick:active { background: var(--surface-2); }
 .pick.active { color: var(--accent); font-weight: 700; }
 .pick-count { color: var(--ink-3); font-size: 13px; }
+
+/* gift checklist rows */
+.nentry.gift { display: flex; align-items: stretch; padding-left: 12px; }
+.nentry.gift .check { align-self: center; margin-right: 12px; }
+.nentry.gift .nrow { padding-left: 0; flex: 1; min-width: 0; }
+.nentry.gift.done .n-name { color: var(--ink-3); text-decoration: line-through; }
+
+/* ---------- home: game picker ---------- */
+body.home #btn-menu, body.home #btn-search, body.home #tabs { display: none; }
+body.home #top::before { content: ""; width: 44px; flex: none; } /* keeps the title centred with the left button hidden */
+.home { padding: 22px 16px 34px; }
+.home-hint { margin: 0 2px 14px; color: var(--ink-3); font-size: 13px; letter-spacing: 0.04em; }
+.game-card {
+  display: flex; align-items: center; gap: 13px; width: 100%; text-align: left;
+  padding: 14px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--surface);
+}
+.game-card:active { background: var(--surface-2); }
+.gc-accent { width: 10px; align-self: stretch; border-radius: 6px; background: var(--gc, var(--accent)); flex: none; }
+.gc-main { flex: 1; min-width: 0; }
+.gc-game { display: block; font-weight: 700; font-size: 1.02rem; }
+.gc-name { display: block; margin-top: 2px; color: var(--ink-2); font-size: 0.85rem; }
+.gc-progress { display: block; margin-top: 7px; color: var(--ink-3); font-size: 12px; }
+.game-card .chev { width: 20px; height: 20px; color: var(--ink-3); flex: none; }
+.home-link { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--ink-2); font-size: 13px; }
+.home-link .ico { width: 16px; height: 16px; }
+.about .about-one + .about-one { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 
 @media (min-width: 760px) {
   #view > * { max-width: 720px; margin-left: auto; margin-right: auto; }
