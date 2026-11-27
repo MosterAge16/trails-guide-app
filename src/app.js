@@ -29,7 +29,7 @@
     return Object.assign({}, g, { sections, chapters: g.chapters.map(prepareChapter) });
   }
   function prepareChapter(c) {
-    const m = /^(第.+?[章话部]|序[幕章]|断章|前日谈|最终[话幕])\s+(.+)$/.exec(c.title);
+    const m = /^(第.+?[章话部]|序[幕章]|间章|断章|前日谈|最终[话幕])\s+(.+)$/.exec(c.title);
     return Object.assign(m ? { label: m[1], name: m[2] } : { label: "", name: c.title }, { html: c.html });
   }
 
@@ -331,9 +331,10 @@
 
   /* ---------- notes: generic tabbed lists ---------- */
   function noteEntry(ns, r) {
-    const open = !!ns.open[r.id] && !!(r.detail && r.detail.length);
+    const openKey = ns.tab + ":" + r.id; // ids repeat across tabs; keep expansion state apart
+    const open = !!ns.open[openKey] && !!(r.detail && r.detail.length);
     const entry = h("div", { class: "nentry" + (open ? " open" : ""), id: "note-" + ns.tab + "-" + r.id },
-      h("button", { class: "nrow", onclick: () => { ns.open[r.id] = !open; renderNotes($("#view"), true); } },
+      h("button", { class: "nrow", onclick: () => { ns.open[openKey] = !open; renderNotes($("#view"), true); } },
         r.icon ? h("img", { class: "n-icon", src: resolveImage(r.icon), alt: "" }) : null,
         h("span", { class: "n-main" },
           h("span", { class: "n-title" },
@@ -1027,7 +1028,7 @@
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (S.tab !== "read") return;
+        if (S.home || S.tab !== "read") return; // scrolling the game picker must not touch positions
         const view = $("#view");
         const max = view.scrollHeight - view.clientHeight;
         S.pos[S.guide] = { ch: S.chapter, ratio: max > 0 ? view.scrollTop / max : 0 };
