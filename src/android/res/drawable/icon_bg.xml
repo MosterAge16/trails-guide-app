@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- sky-blue gradient behind the launcher emblem; deeper than the emblem's own
+     interior sky so the pale ring stands out (see tools/make_icons.py) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:startColor="#A6C8E4"
+        android:endColor="#7EA6CE"
+        android:angle="270" />
+</shape>
