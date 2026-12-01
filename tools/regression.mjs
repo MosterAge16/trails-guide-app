@@ -104,7 +104,7 @@ function readGuidesJson() {
 }
 
 const SPEC_GUIDE_ORDER =
-  ["fc-walkthrough", "sc-walkthrough", "3rd-walkthrough", "zero-kai-walkthrough", "azure-walkthrough", "coldsteel3-walkthrough", "coldsteel4-walkthrough"];
+  ["fc-walkthrough", "sc-walkthrough", "3rd-walkthrough", "zero-kai-walkthrough", "azure-walkthrough", "coldsteel1-walkthrough", "coldsteel3-walkthrough", "coldsteel4-walkthrough"];
 const MIN_IMAGES = 543;
 
 function runStaticChecks() {

@@ -705,6 +705,85 @@ def build_sc_notes(data, images=None):
     return content
 
 
+# ---------------------------------------------------------------- 闪之轨迹Ⅰ
+
+def battle_rows_1(data_rows, source, images):
+    """闪轨Ⅰ battle: 14 columns — HP/EXP/STR and DEF/ATS/ADF/SPD grids, 崩解 four values,
+    耀晶石 over seven elements plus a plain 耀晶块 count, status in three groups of five."""
+    EFF7 = ["地", "水", "火", "风", "时", "空", "幻"]
+    STATUS_A = ["中毒", "封技", "封魔", "黑暗", "睡眠"]
+    STATUS_B = ["炎伤", "冻结", "石化", "昏厥", "混乱"]
+    STATUS_C = ["即死", "恶梦", "延迟", "消失", "能力降低"]
+    out = []
+    for row in data_rows:
+        r = cells(row, 14)
+        out.append({
+            "id": int(r[0]),
+            "name": r[1],
+            "chip": ("Lv" + r[4]) if r[4] else "",
+            "sub": [r[3]],
+            "detail": [
+                {"label": "掉落", "text": r[2] or "—"},
+                {"grid": [{"b": "HP / EXP / STR", "text": r[5] or "—"},
+                          {"b": "DEF / ATS / ADF / SPD", "text": r[6] or "—"}]},
+                kv_block("崩解（斩/突/射/刚）", r[7].split("/"), ["斩", "突", "射", "刚"], r[7]),
+                kv_block("魔法有效率", r[8].split("/"), EFF7, r[8]),
+                kv_block("耀晶石", r[9].split("/"), EFF7, r[9]),
+                kv_block("耀晶块", [r[10]], ["个数"], r[10]),
+                kv_block("异常状态", r[11].split("/"), STATUS_A, r[11]),
+                kv_block("异常状态（续）", r[12].split("/"), STATUS_B, r[12]),
+                kv_block("异常状态（续2）", r[13].split("/"), STATUS_C, r[13]),
+            ],
+            "filter": {"loc": r[3]},
+        })
+    return out, [count_filter("loc", "出现地点", out)]
+
+
+def convert_fish_cs1(rows, gid, source, images):
+    """闪轨Ⅰ鱼: id/图标/鱼名/CP/掉落物/垂钓地点/鱼竿 — CP goes to detail, spot filter."""
+    out = []
+    for row in rows:
+        r = cells(row, 7)
+        icon = ""
+        url = img_url(r[1])
+        if url:
+            stem = re.sub(r"-\d+x\d+", "", Path(urllib.request.urlparse(url).path).stem)
+            icon = download_icon(url, source, gid, stem, images)
+        out.append({"id": int(r[0]), "name": r[2], "icon": icon, "sub": [r[5]],
+                    "detail": [{"label": "CP", "text": r[3] or "—"},
+                               {"label": "掉落物", "text": r[4] or "—"},
+                               {"label": "鱼竿", "text": r[6] or "—"}],
+                    "filter": {"spot": r[5]}})
+    return out, [count_filter("spot", "垂钓地点", out)]
+
+
+def build_coldsteel1(data, images):
+    """闪轨Ⅰ notes: five tables — battle / characters / fish / books / cooking (no rods, no cards)."""
+    gid = "coldsteel1-notes"
+    source = "https://trails-game.com/walkthrough/coldsteel1-notes/"
+    battle, battle_filters = battle_rows_1(data["battle"]["rows"], source, images)
+    characters, char_filters = convert_characters(data["characters"]["rows"])
+    fish, fish_filters = convert_fish_cs1(data["fish"]["rows"], gid, source, images)
+    books, book_filters = convert_books(data["books"]["rows"])
+    cooking, cook_filters = convert_cooking(data["cooking"]["rows"])
+    content = {
+        "source": source,
+        "tabs": [
+            {"key": "battle", "label": "战斗", "filters": battle_filters},
+            {"key": "characters", "label": "人物", "filters": char_filters},
+            {"key": "fish", "label": "鱼", "filters": fish_filters},
+            {"key": "books", "label": "书籍", "filters": book_filters},
+            {"key": "cooking", "label": "料理", "filters": cook_filters},
+        ],
+        "rows": {"battle": battle, "characters": characters, "fish": fish,
+                 "books": books, "cooking": cooking},
+        "fetched": datetime.date.today().isoformat(),
+    }
+    if images:
+        content["images"] = images
+    return content
+
+
 # ---------------------------------------------------------------- driver
 
 GAMES = {
@@ -732,6 +811,9 @@ GAMES = {
     },
     "azure-walkthrough": {
         "raw": "azure-notes-tables.json", "out": "azure-notes", "build": build_azure_notes, "gifts": None,
+    },
+    "coldsteel1-walkthrough": {
+        "raw": "coldsteel1-notes-tables.json", "out": "coldsteel1-notes", "build": build_coldsteel1, "gifts": None,
     },
 }
 
