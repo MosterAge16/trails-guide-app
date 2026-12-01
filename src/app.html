@@ -34,9 +34,10 @@
 </div>
 
 <div class="scrim"></div>
-<aside class="drawer" aria-label="目录"></aside>
+<!-- aria-hidden flips to "false" while the drawer is open (see setDrawer in app.js) -->
+<aside class="drawer" role="dialog" aria-modal="true" aria-label="目录" aria-hidden="true"></aside>
 
-<section id="search" class="overlay search" aria-label="搜索">
+<section id="search" class="overlay search" role="dialog" aria-modal="true" aria-label="搜索">
   <div class="search-bar">
     <button class="icon-btn" data-close aria-label="返回"></button>
     <input id="search-input" type="search" placeholder="搜索攻略内容" aria-label="搜索攻略内容" autocomplete="off" autocapitalize="off" enterkeyhint="search">
@@ -44,7 +45,7 @@
   <div class="search-results"></div>
 </section>
 
-<section id="settings" class="overlay sheet-wrap" aria-label="设置">
+<section id="settings" class="overlay sheet-wrap" role="dialog" aria-modal="true" aria-label="设置">
   <div class="sheet">
     <h3>正文字号</h3>
     <div class="seg" id="font-opts"></div>
@@ -55,11 +56,11 @@
   </div>
 </section>
 
-<section id="picker" class="overlay sheet-wrap" aria-label="筛选">
+<section id="picker" class="overlay sheet-wrap" role="dialog" aria-modal="true" aria-label="筛选">
   <div class="sheet"></div>
 </section>
 
-<section id="viewer" class="overlay viewer" aria-label="查看图片">
+<section id="viewer" class="overlay viewer" role="dialog" aria-modal="true" aria-label="查看图片">
   <img id="viewer-img" alt="">
   <button class="icon-btn floating" data-close aria-label="关闭"></button>
   <div class="viewer-nav">

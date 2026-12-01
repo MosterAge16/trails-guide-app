@@ -1,5 +1,16 @@
 [
   {
+    "id": "fc-walkthrough",
+    "game": "空之轨迹FC",
+    "name": "剧情攻略",
+    "color": "#c1672c",
+    "url": "https://trails-game.com/walkthrough/fc-walkthrough/",
+    "notes": "fc-notes",
+    "related": [
+      { "label": "笔记（战斗 / 书籍 / 料理）", "url": "https://trails-game.com/walkthrough/fc-notes/" }
+    ]
+  },
+  {
     "id": "3rd-walkthrough",
     "game": "空之轨迹3rd",
     "name": "剧情攻略",

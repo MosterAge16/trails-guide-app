@@ -204,6 +204,14 @@
       box.classList.add("closed"); // every box starts collapsed; tap the header to open it
     });
     $$(".fig", article).forEach(fig => fig.append(h("span", { class: "zoom" }, icon("zoom-in"))));
+    // score-sheet tables can be wider than the column: pan them in place instead
+    // of stretching the page. The guide HTML itself stays untouched — this is a
+    // render-time wrapper only (search block indexes are unaffected).
+    $$("table", article).forEach(table => {
+      const wrap = h("div", { class: "table-scroll" });
+      table.parentNode.insertBefore(wrap, table);
+      wrap.append(table);
+    });
     $$(BLOCKS, $(".article-body", article)).forEach((block, i) => { block.dataset.b = i; });
     // back to where this chapter was left
     const p = S.pos[g.id];
@@ -612,9 +620,21 @@
   }
 
   function setDrawer(open) {
+    const was = S.drawer;
     S.drawer = open;
     document.body.classList.toggle("drawer-open", open);
     document.body.classList.toggle("masked", open);
+    const drawer = $(".drawer");
+    if (open && !was) {
+      // the drawer opened from #btn-menu, or from a tap on the centred title
+      const active = document.activeElement;
+      focusReturn.drawer = active && active.id === "top-title" ? $("#btn-menu") : rememberTrigger();
+      drawer.removeAttribute("aria-hidden");
+      moveFocus(drawer);
+    } else if (!open && was) {
+      restoreFocus("drawer");
+      drawer.setAttribute("aria-hidden", "true");
+    }
     syncBack();
   }
 
@@ -741,6 +761,25 @@
   }
 
   /* ---------- back / overlays ---------- */
+  const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex]:not([tabindex=\"-1\"])";
+  const focusReturn = {}; // surface id -> element to put focus back on when it closes
+  function moveFocus(el) {
+    const target = $(FOCUSABLE, el) || el;
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+  }
+  function restoreFocus(id) {
+    const back = focusReturn[id];
+    delete focusReturn[id];
+    if (back && back.isConnected) {
+      try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); }
+    }
+  }
+  function rememberTrigger() {
+    const active = document.activeElement;
+    if (active && active.matches && active.matches(FOCUSABLE)) return active;
+    return null;
+  }
   function topOverlay() {
     for (let i = OVERLAYS.length - 1; i >= 0; i--) {
       if (document.getElementById(OVERLAYS[i]).classList.contains("open")) return OVERLAYS[i];
@@ -748,11 +787,21 @@
     return null;
   }
   function openOverlay(id) {
-    document.getElementById(id).classList.add("open");
+    const el = document.getElementById(id);
+    if (!el.classList.contains("open")) {
+      focusReturn[id] = rememberTrigger();
+      el.classList.add("open");
+      // the viewer is a canvas-style surface (pinch/pan): semantics only, no focus jump
+      if (id !== "viewer") moveFocus(el);
+    }
     syncBack();
   }
   function closeOverlay(id) {
-    document.getElementById(id).classList.remove("open");
+    const el = document.getElementById(id);
+    if (el.classList.contains("open")) {
+      el.classList.remove("open");
+      if (id !== "viewer") restoreFocus(id);
+    }
     syncBack();
   }
   function canBack() { return !!topOverlay() || S.drawer || S.tab !== "read" || !S.home; }

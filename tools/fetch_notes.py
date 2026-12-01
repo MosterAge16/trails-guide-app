@@ -30,6 +30,10 @@ Harvesting (in the browser devtools console of the notes page, tables loaded):
       cards: await harvest('#table_7'),
     }));
 
+    The selector numbering is per page: on 空之轨迹FC the notes page holds only
+    #table_1 战斗(wpdatatable_id 88) / #table_2 书籍(44) / #table_3 料理(48), so there
+    the call is { battle: …('#table_1'), books: …('#table_2'), cooking: …('#table_3') }.
+
 Known data quirks repaired here:
   - 空之轨迹3rd battle id 188 (阿卡玛纳): first cell missing, whole row shifted left.
   - 闪之轨迹Ⅳ battle "迷魅/即死/噩梦/延迟/消灭/能力降低" column: header lists six states but
@@ -558,9 +562,78 @@ def build_gifts(html_file, wpid, source):
     return {"source": source, "rows": rows, "fetched": datetime.date.today().isoformat()}
 
 
+# ---------------------------------------------------------------- 空之轨迹FC
+
+EFF4 = ["地", "水", "火", "风"]
+
+
+def battle_rows_fc(data_rows, source, images):
+    """FC battle: 14 columns — two stat grids, 属性有效率 over four elements,
+    three status groups (4/4/3), 耀晶片 over the seven elements. Located by 出现地区,
+    the site's id order already follows the story."""
+    EFF7 = ["地", "水", "火", "风", "时", "空", "幻"]
+    STATUS = [
+        ("中毒/冻结/石化/睡眠", ["中毒", "冻结", "石化", "睡眠"]),
+        ("封魔/黑暗/封技/混乱", ["封魔", "黑暗", "封技", "混乱"]),
+        ("气绝/即死/愤怒", ["气绝", "即死", "愤怒"]),
+    ]
+    out = []
+    for row in data_rows:
+        r = cells(row, 14)
+        drops = [d for d in r[2].splitlines() if d.strip()]
+        out.append({
+            "id": int(r[0]),
+            "name": r[1],
+            "chip": ("Lv" + r[5]) if r[5] else "",
+            "sub": [r[4]],
+            "detail": [
+                {"label": "掉落物", "text": "、".join(drops) or "—"},
+                {"grid": [{"b": "HP / STR / DEF", "text": r[6] or "—"},
+                          {"b": "ATS / ADF / SPD", "text": r[7] or "—"},
+                          {"b": "EXP", "text": r[8] or "—"}]},
+                kv_block("属性有效率", r[9].split("/"), EFF4, r[9]),
+                *(kv_block(title, r[10 + i].split("/"), labels, r[10 + i]) for i, (title, labels) in enumerate(STATUS)),
+                kv_block("耀晶片", r[13].split("/"), EFF7, r[13]),
+            ],
+            "filter": {"loc": r[3]},
+        })
+    return out, [count_filter("loc", "出现地区", out)]
+
+
+def build_fc_notes(data, images=None):
+    """FC notes: three tables only — battle / books / cooking (no fish, no cards).
+    Cooking shares 3rd's five-column layout and its 料理类型 grouping."""
+    source = "https://trails-game.com/walkthrough/fc-notes/"
+    battle, battle_filters = battle_rows_fc(data["battle"]["rows"], source, {})
+    books, book_filters = convert_books(data["books"]["rows"])
+    cooking = []
+    for row in data["cooking"]["rows"]:
+        r = cells(row, 5)
+        cooking.append({"id": int(r[0]), "name": r[2], "chip": r[1],
+                        "sub": [r[3] + " · " + r[4]], "filter": {"type": r[1]}})
+    types_seen = uniq_in_order([c["filter"]["type"] for c in cooking])
+    types = [t for t in TYPE_ORDER if t in types_seen] + sorted(set(types_seen) - set(TYPE_ORDER))
+    cooking.sort(key=lambda c: (types.index(c["filter"]["type"]), c["id"]))
+    cooking_filter = {"key": "type", "label": "料理类型",
+                      "options": [{"key": t, "label": t, "count": sum(1 for c in cooking if c["filter"]["type"] == t)} for t in types]}
+    return {
+        "source": source,
+        "tabs": [
+            {"key": "battle", "label": "战斗", "filters": battle_filters},
+            {"key": "books", "label": "书籍", "filters": book_filters},
+            {"key": "cooking", "label": "料理", "filters": [cooking_filter]},
+        ],
+        "rows": {"battle": battle, "books": books, "cooking": cooking},
+        "fetched": datetime.date.today().isoformat(),
+    }
+
+
 # ---------------------------------------------------------------- driver
 
 GAMES = {
+    "fc-walkthrough": {
+        "raw": "fc-notes-tables.json", "out": "fc-notes", "build": build_fc_notes, "gifts": None,
+    },
     "3rd-walkthrough": {
         "raw": "notes-tables.json", "out": "3rd-notes", "build": build_3rd, "gifts": None,
     },

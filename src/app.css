@@ -144,8 +144,9 @@ a { color: var(--accent); }
 }
 .icon-btn:active { background: var(--surface-2); }
 /* scrollable areas: phones have no visible scrollbars, hide the desktop ones too */
-#view, .drawer-body, .search-results, .sheet { scrollbar-width: none; }
-#view::-webkit-scrollbar, .drawer-body::-webkit-scrollbar, .search-results::-webkit-scrollbar, .sheet::-webkit-scrollbar { display: none; }
+#view, .drawer-body, .search-results, .sheet, .table-scroll { scrollbar-width: none; }
+#view::-webkit-scrollbar, .drawer-body::-webkit-scrollbar, .search-results::-webkit-scrollbar,
+.sheet::-webkit-scrollbar, .table-scroll::-webkit-scrollbar { display: none; }
 #view {
   flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
@@ -185,9 +186,15 @@ a { color: var(--accent); }
 .c-head { color: var(--c-head); font-weight: 700; }
 .c-monster { color: var(--c-monster); font-weight: 700; }
 .c-fish { color: var(--c-fish); font-weight: 700; }
-/* summary tables (chapter score sheets etc. in the Cold Steel pages) */
+/* summary tables (chapter score sheets etc. in the Cold Steel pages).
+   renderChapter wraps each one in .table-scroll so a sheet wider than the
+   column pans sideways in place instead of stretching the whole page. */
+.table-scroll {
+  margin: 1.2rem 0; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
 .article-body table {
-  margin: 1.2rem 0; border-collapse: separate; border-spacing: 0; font-size: 0.88em;
+  margin: 0; border-collapse: separate; border-spacing: 0; font-size: 0.88em;
   border: 1px solid var(--line); border-radius: var(--r-s); overflow: hidden;
 }
 .article-body caption { caption-side: top; font-weight: 700; padding-bottom: 6px; color: var(--c-head); }
@@ -569,6 +576,22 @@ body.home #top::before { content: ""; width: 44px; flex: none; } /* keeps the ti
   }
 }
 
+/* ---------- tablet / wide screens ---------- */
+/* Phones keep the compact rhythm unchanged. From small tablets up the reading
+   column gets a larger base size (18px, ≈37 CJK characters on a 720px column,
+   near the top of the comfortable 30–45 measure), a touch more leading for the
+   longer line, and a drawer proportional to the bigger screen. Still a single
+   column — just calmer air around it. */
 @media (min-width: 760px) {
+  html { font-size: calc(18px * var(--scale)); }
   #view > * { max-width: 720px; margin-left: auto; margin-right: auto; }
+  .article { padding: 28px 28px 44px; }
+  .article p { line-height: 1.85; }
+  .home { padding: 32px 24px 44px; }
+  .drawer { max-width: 400px; }
+  .sheet { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 1024px) {
+  #view > * { max-width: 760px; }
+  .article { padding: 36px 32px 52px; }
 }

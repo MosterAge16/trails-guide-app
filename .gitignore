@@ -15,6 +15,7 @@ cache/raw/*
 !cache/raw/cs4-notes-tables.json
 !cache/raw/zero-notes-tables.json
 !cache/raw/azure-notes-tables.json
+!cache/raw/fc-notes-tables.json
 # 礼物表的来源页（可重新抓取，保留以便离线重建；零轨/碧轨没有礼物页）
 !cache/raw/cs3-data.html
 !cache/raw/cs4-data.html
