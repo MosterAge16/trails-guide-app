@@ -169,7 +169,7 @@
     const dark = S.theme === "dark" || (S.theme === "auto" && darkQuery && darkQuery.matches);
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#111317" : "#f5f4f0");
+    if (meta) meta.setAttribute("content", dark ? "#101216" : "#f5f3ee");
   }
   if (darkQuery) {
     const onChange = () => { if (S.theme === "auto") applyTheme(); };
@@ -200,6 +200,7 @@
       const title = head.textContent;
       head.textContent = "";
       head.append(icon(KINDS[box.dataset.kind]), h("span", { class: "box-title", text: title }), icon("chevron-down", "chev"));
+      head.setAttribute("aria-expanded", "false");
       box.classList.add("closed"); // every box starts collapsed; tap the header to open it
     });
     $$(".fig", article).forEach(fig => fig.append(h("span", { class: "zoom" }, icon("zoom-in"))));
@@ -342,7 +343,15 @@
     const openKey = ns.tab + ":" + r.id; // ids repeat across tabs; keep expansion state apart
     const open = !!ns.open[openKey] && !!(r.detail && r.detail.length);
     const entry = h("div", { class: "nentry" + (open ? " open" : ""), id: "note-" + ns.tab + "-" + r.id },
-      h("button", { class: "nrow", onclick: () => { ns.open[openKey] = !open; renderNotes($("#view"), true); } },
+      h("button", {
+        class: "nrow",
+        "aria-expanded": String(open),
+        onclick: event => {
+          ns.open[openKey] = !open;
+          event.currentTarget.setAttribute("aria-expanded", String(!!ns.open[openKey]));
+          renderNotes($("#view"), true);
+        },
+      },
         r.icon ? h("img", { class: "n-icon", src: resolveImage(r.icon), alt: "" }) : null,
         h("span", { class: "n-main" },
           h("span", { class: "n-title" },
@@ -519,7 +528,13 @@
       line.append(h("button", {
         class: "expand",
         "aria-label": oc[i] ? "收起小节" : "展开小节",
-        onclick: event => { event.stopPropagation(); oc[i] = !oc[i]; renderDrawer(); },
+        "aria-expanded": String(!!oc[i]),
+        onclick: event => {
+          event.stopPropagation();
+          oc[i] = !oc[i];
+          event.currentTarget.setAttribute("aria-expanded", String(!!oc[i]));
+          renderDrawer();
+        },
       }, icon("chevron-right")));
       const secList = h("div", { class: "sec-list" });
       sections.forEach(e => {
@@ -545,7 +560,12 @@
       const btn = h("button", {
         class: "guide-drop-btn",
         "aria-label": "切换作品",
-        onclick: event => { event.stopPropagation(); dd.classList.toggle("open"); },
+        "aria-expanded": "false",
+        onclick: event => {
+          event.stopPropagation();
+          dd.classList.toggle("open");
+          btn.setAttribute("aria-expanded", String(dd.classList.contains("open")));
+        },
       },
         h("span", { class: "gd-dot", style: "--gd:" + g.color }),
         h("span", { class: "gd-label", text: g.game + " · " + g.name }),
@@ -553,7 +573,11 @@
       const list = h("div", { class: "guide-drop-list" });
       GUIDES.forEach(x => list.append(h("button", {
         class: "guide-drop-opt" + (x.id === g.id ? " active" : ""),
-        onclick: () => { dd.classList.remove("open"); switchGuide(x.id); },
+        onclick: () => {
+          dd.classList.remove("open");
+          btn.setAttribute("aria-expanded", "false");
+          switchGuide(x.id);
+        },
       },
         h("span", { class: "gd-dot", style: "--gd:" + x.color }),
         h("span", { class: "gd-label", text: x.game + " · " + x.name }),
@@ -1011,13 +1035,21 @@
     $(".scrim").addEventListener("click", () => setDrawer(false));
     // clicking anywhere else in the drawer closes an open game dropdown
     $(".drawer").addEventListener("click", event => {
-      if (!event.target.closest(".guide-drop")) $$(".guide-drop.open").forEach(d => d.classList.remove("open"));
+      if (!event.target.closest(".guide-drop")) {
+        $$(".guide-drop.open").forEach(d => {
+          d.classList.remove("open");
+          const b = $(".guide-drop-btn", d);
+          if (b) b.setAttribute("aria-expanded", "false");
+        });
+      }
     });
 
     const searchBack = $("#search .icon-btn");
     searchBack.append(icon("arrow-left"));
     searchBack.addEventListener("click", () => closeOverlay("search"));
     $("#search-input").addEventListener("input", event => runSearch(event.target.value));
+    // the soft keyboard's "search" key: results are already live, so just put the keyboard away
+    $("#search-input").addEventListener("search", () => $("#search-input").blur());
     $("#settings").addEventListener("click", event => {
       if (event.target === event.currentTarget) { closeOverlay("settings"); return; }
       // inside the APK the page cannot leave itself: ask the app to open the link in a browser
@@ -1037,9 +1069,60 @@
 
     $("#view").addEventListener("click", event => {
       const head = event.target.closest(".box-h");
-      if (head) { head.parentNode.classList.toggle("closed"); return; }
+      if (head) {
+        head.parentNode.classList.toggle("closed");
+        head.setAttribute("aria-expanded", String(!head.parentNode.classList.contains("closed")));
+        return;
+      }
       const img = event.target.closest(".fig img");
       if (img) openViewer(img);
+    });
+
+    // the sheets draw a drag handle: honour it with a pull-down-to-close gesture
+    const setupSheetDismiss = id => {
+      const overlay = document.getElementById(id);
+      const sheet = $(".sheet", overlay);
+      let startY = null, dy = 0, dragging = false, pid = 0, suppressClick = false;
+      sheet.addEventListener("pointerdown", event => {
+        if (event.button || sheet.scrollTop > 0) return; // never fight a scrolled sheet
+        startY = event.clientY; dy = 0; dragging = false; pid = event.pointerId;
+      });
+      sheet.addEventListener("pointermove", event => {
+        if (event.pointerId !== pid || startY === null) return;
+        const y = event.clientY - startY;
+        if (!dragging) {
+          if (y > 14) dragging = true;
+          else if (y < -8) { startY = null; return; } // upward: leave it to scrolling
+          else return;
+        }
+        dy = Math.max(0, y);
+        sheet.style.transition = "none";
+        sheet.style.transform = "translateY(" + dy + "px)";
+      });
+      const release = event => {
+        if (event.pointerId !== pid) return;
+        pid = 0; startY = null;
+        if (!dragging) return;
+        dragging = false;
+        sheet.style.transition = "";
+        sheet.style.transform = "";
+        if (dy > 90) {
+          suppressClick = true;
+          setTimeout(() => { suppressClick = false; }, 0);
+          closeOverlay(id);
+        }
+      };
+      // a finished drag must not also activate the button it ended on
+      sheet.addEventListener("click", event => { if (suppressClick) { event.stopPropagation(); event.preventDefault(); } }, true);
+      sheet.addEventListener("pointerup", release);
+      sheet.addEventListener("pointercancel", release);
+    };
+    setupSheetDismiss("settings");
+    setupSheetDismiss("picker");
+    // plus an explicit, visible way out of the two sheets
+    [["settings", "关闭设置"], ["picker", "关闭筛选"]].forEach(([id, label]) => {
+      $(".sheet", document.getElementById(id)).append(
+        h("button", { class: "sheet-close", "aria-label": label, onclick: () => closeOverlay(id) }, icon("close")));
     });
 
     // Remember how far down the current chapter was read.
