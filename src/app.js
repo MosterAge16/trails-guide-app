@@ -3,8 +3,8 @@
   "use strict";
 
   const PALETTE = ["#c25f4a", "#3f8f6b", "#b8862e", "#4a7cc9", "#905fc0", "#2f8f8a"];
+  const DARK_BGS = [[25, 28, 33], [16, 18, 22]]; // dark theme --surface (#191c21) & --bg (#101216)
   const GUIDES = (window.GUIDES || []).map(prepareGuide);
-  GUIDES.forEach((g, i) => { if (!g.color) g.color = PALETTE[i % PALETTE.length]; });
   const NOTES = window.NOTES || {}; // guide id -> { tabs, rows } in the generic entry format
   const GIFTS = window.GIFTS || {}; // guide id -> { rows } of gift items
   const IMAGES = window.IMAGES || {};
@@ -20,13 +20,78 @@
   const OVERLAYS = ["search", "settings", "picker", "viewer"]; // bottom → top
 
   /* ---------- content shaping ---------- */
-  function prepareGuide(g) {
+  function hexToRgb(hex) {
+    const m = /^#([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function rgbToHex(r, g, b) {
+    return "#" + [r, g, b].map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+  }
+  function relLum(rgb) {
+    const lin = rgb.map(v => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  }
+  function minDarkContrast(rgb) {
+    const l1 = relLum(rgb);
+    return Math.min.apply(null, DARK_BGS.map(bg => {
+      const l2 = relLum(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }));
+  }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    return [h, s, l];
+  }
+  function hslToRgb(h, s, l) {
+    if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const hue = t => {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    return [Math.round(hue(h + 1 / 3) * 255), Math.round(hue(h) * 255), Math.round(hue(h - 1 / 3) * 255)];
+  }
+  function darkColorVariant(hex) {
+    const rgb = hexToRgb(hex);
+    if (!rgb || minDarkContrast(rgb) >= 3.2) return hex;
+    const hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+    let lo = hsl[2], hi = 0.95;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (minDarkContrast(hslToRgb(hsl[0], hsl[1], mid)) >= 4.0) hi = mid;
+      else lo = mid;
+    }
+    const out = hslToRgb(hsl[0], hsl[1], hi);
+    return rgbToHex(out[0], out[1], out[2]);
+  }
+  function prepareGuide(g, i) {
+    const color = g.color || PALETTE[i % PALETTE.length];
+    const colorDark = darkColorVariant(color);
     const sections = g.index.map(e => Object.assign({}, e));
     const bossNo = {};
     sections.forEach(e => {
       if (e.kind === "boss") { bossNo[e.chapter] = (bossNo[e.chapter] || 0) + 1; e.no = bossNo[e.chapter]; }
     });
-    return Object.assign({}, g, { sections, chapters: g.chapters.map(prepareChapter) });
+    return Object.assign({}, g, { color, colorDark, sections, chapters: g.chapters.map(prepareChapter) });
   }
   function prepareChapter(c) {
     const m = /^(第.+?[章话部]|序[幕章]|间章|断章|前日谈|最终[话幕])\s+(.+)$/.exec(c.title);
@@ -211,11 +276,21 @@
       const wrap = h("div", { class: "table-scroll" });
       table.parentNode.insertBefore(wrap, table);
       wrap.append(table);
+      wrap.addEventListener("scroll", () => {
+        wrap.classList.toggle("has-more", wrap.scrollWidth - wrap.scrollLeft - wrap.clientWidth > 2);
+      }, { passive: true });
     });
+    syncTableScroll(article);
     $$(BLOCKS, $(".article-body", article)).forEach((block, i) => { block.dataset.b = i; });
     // back to where this chapter was left
     const p = S.pos[g.id];
     view.scrollTop = p && p.ch === S.chapter ? Math.round(p.ratio * (view.scrollHeight - view.clientHeight)) : 0;
+  }
+
+  function syncTableScroll(root) {
+    $$(".table-scroll", root).forEach(w => {
+      w.classList.toggle("has-more", w.scrollWidth - w.scrollLeft - w.clientWidth > 2);
+    });
   }
 
   function chapterEnd(g) {
@@ -575,7 +650,7 @@
           btn.setAttribute("aria-expanded", String(dd.classList.contains("open")));
         },
       },
-        h("span", { class: "gd-dot", style: "--gd:" + g.color }),
+        h("span", { class: "gd-dot", style: "--gd:" + g.color + ";--gd-dark:" + g.colorDark }),
         h("span", { class: "gd-label", text: g.game + " · " + g.name }),
         icon("chevron-down", "chev"));
       const list = h("div", { class: "guide-drop-list" });
@@ -587,7 +662,7 @@
           switchGuide(x.id);
         },
       },
-        h("span", { class: "gd-dot", style: "--gd:" + x.color }),
+        h("span", { class: "gd-dot", style: "--gd:" + x.color + ";--gd-dark:" + x.colorDark }),
         h("span", { class: "gd-label", text: x.game + " · " + x.name }),
         x.id === g.id ? icon("check", "gd-check") : null)));
       dd.append(btn, list);
@@ -619,6 +694,23 @@
     render();
   }
 
+  function closeGuideDrop(refocus) {
+    const open = $$(".drawer .guide-drop.open");
+    if (!open.length) return false;
+    open.forEach(d => {
+      const hadFocus = refocus && d.contains(document.activeElement);
+      d.classList.remove("open");
+      const b = $(".guide-drop-btn", d);
+      if (b) {
+        b.setAttribute("aria-expanded", "false");
+        if (hadFocus) {
+          try { b.focus({ preventScroll: true }); } catch (e) { b.focus(); }
+        }
+      }
+    });
+    return true;
+  }
+
   function setDrawer(open) {
     const was = S.drawer;
     S.drawer = open;
@@ -626,12 +718,14 @@
     document.body.classList.toggle("masked", open);
     const drawer = $(".drawer");
     if (open && !was) {
+      closeGuideDrop();
       // the drawer opened from #btn-menu, or from a tap on the centred title
       const active = document.activeElement;
       focusReturn.drawer = active && active.id === "top-title" ? $("#btn-menu") : rememberTrigger();
       drawer.removeAttribute("aria-hidden");
       moveFocus(drawer);
     } else if (!open && was) {
+      closeGuideDrop();
       restoreFocus("drawer");
       drawer.setAttribute("aria-hidden", "true");
     }
@@ -646,7 +740,7 @@
     const ch = p ? g.chapters[Math.min(p.ch, total - 1)] : null;
     const progress = [ch ? "读到 " + ch.label : "共 " + total + " 话", readCount ? "已读 " + readCount + " / " + total : ""]
       .filter(Boolean).join(" · ");
-    return h("button", { class: "game-card", style: "--gc:" + g.color, onclick: () => enterGuide(g.id) },
+    return h("button", { class: "game-card", style: "--gc:" + g.color + ";--gc-dark:" + g.colorDark, onclick: () => enterGuide(g.id) },
       h("span", { class: "gc-accent" }),
       h("span", { class: "gc-main" },
         h("span", { class: "gc-game", text: g.game }),
@@ -809,7 +903,11 @@
   function goBack() {
     const overlay = topOverlay();
     if (overlay) { closeOverlay(overlay); return true; }
-    if (S.drawer) { setDrawer(false); return true; }
+    if (S.drawer) {
+      if (closeGuideDrop(true)) return true;
+      setDrawer(false);
+      return true;
+    }
     if (!S.home && S.tab !== "read") { setTab("read"); return true; }
     if (!S.home) { goHome(); return true; } // inside a game: back goes to the game picker
     return false;                           // on the picker: let the system leave the app
@@ -1085,13 +1183,7 @@
     $(".scrim").addEventListener("click", () => setDrawer(false));
     // clicking anywhere else in the drawer closes an open game dropdown
     $(".drawer").addEventListener("click", event => {
-      if (!event.target.closest(".guide-drop")) {
-        $$(".guide-drop.open").forEach(d => {
-          d.classList.remove("open");
-          const b = $(".guide-drop-btn", d);
-          if (b) b.setAttribute("aria-expanded", "false");
-        });
-      }
+      if (!event.target.closest(".guide-drop")) closeGuideDrop();
     });
 
     const searchBack = $("#search .icon-btn");
@@ -1121,12 +1213,15 @@
       const head = event.target.closest(".box-h");
       if (head) {
         head.parentNode.classList.toggle("closed");
-        head.setAttribute("aria-expanded", String(!head.parentNode.classList.contains("closed")));
+        const expanded = !head.parentNode.classList.contains("closed");
+        head.setAttribute("aria-expanded", String(expanded));
+        if (expanded) syncTableScroll(head.parentNode);
         return;
       }
       const img = event.target.closest(".fig img");
       if (img) openViewer(img);
     });
+    window.addEventListener("resize", () => syncTableScroll($("#view")));
 
     // the sheets draw a drag handle: honour it with a pull-down-to-close gesture
     const setupSheetDismiss = id => {

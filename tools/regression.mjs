@@ -239,12 +239,31 @@ function buildPayload() {
     return expect;
   };
 
-  // ===== 1. 首页作品卡顺序 =====
+  // ===== 1. 首页作品卡顺序 + 暗色变体 =====
   const cards = gameCards();
   const cardGames = cards.map(c => (c.querySelector(".gc-game") || { textContent: "" }).textContent);
   ok("home.cards-order",
     cards.length === GUIDES.length && cardGames.every((t, i) => GUIDES[i] && t === GUIDES[i].game),
     "实际顺序: " + cardGames.join(" | "));
+  {
+    const prevTheme = document.documentElement.getAttribute("data-theme");
+    document.documentElement.setAttribute("data-theme", "dark");
+    const cs1Card = cards.find(c => (c.querySelector(".gc-game") || { textContent: "" }).textContent === "闪之轨迹Ⅰ");
+    const accent = cs1Card && cs1Card.querySelector(".gc-accent");
+    const rgbStr = accent ? getComputedStyle(accent).backgroundColor : "";
+    if (prevTheme == null) document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", prevTheme);
+    const m = /rgb\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)/.exec(rgbStr);
+    const lum = rgb => {
+      const lin = rgb.map(v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
+      return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    };
+    const rgb = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+    const hex = rgb ? "#" + rgb.map(v => v.toString(16).padStart(2, "0")).join("") : "";
+    const ratio = rgb ? (Math.max(lum(rgb), lum([25, 28, 33])) + 0.05) / (Math.min(lum(rgb), lum([25, 28, 33])) + 0.05) : 0;
+    ok("home.dark-color-variant", !!rgb && hex !== "#8e2632" && ratio >= 3,
+      "闪1暗色=" + (hex || rgbStr || "无") + " 对#191c21对比度=" + ratio.toFixed(2) + ":1");
+  }
 
   // ===== 2. 空轨3rd：tabs / 搜索 / 之门 / 下一话 / BOX aria =====
   const THIRD = GUIDES.find(g => g.id === "3rd-walkthrough");
@@ -328,13 +347,37 @@ function buildPayload() {
     if (!(await goHomeViaDrawer())) ok("home.return-via-drawer", false, "回不到首页");
   }
 
-  // ===== 3. 零轨：tabs 无礼物无之门 =====
+  // ===== 3. 零轨：tabs 无礼物无之门 + 序章横滚提示 =====
   const ZERO = GUIDES.find(g => g.id === "zero-kai-walkthrough");
   if (!ZERO || !(await enterGuide(ZERO.game))) {
     ok("tabs.zero", false, "进不了零轨");
+    ok("zero.table-scroll-hint", false, "进不了零轨");
   } else {
     ok("tabs.zero", JSON.stringify(tabsText()) === JSON.stringify(["阅读", "笔记"]),
       tabsText().join("|") + "（不应出现 礼物/之门）");
+    const zeroTableCh = ZERO.chapters.findIndex(c => c.html.indexOf("<table") >= 0);
+    if (zeroTableCh < 0 || (await drawerJumpToChapter(zeroTableCh)) === false) {
+      ok("zero.table-scroll-hint", false, "找不到含表格的零轨序章");
+    } else {
+      const box = $$(".article .box").find(b => !!b.querySelector(".table-scroll"));
+      if (box && box.classList.contains("closed")) {
+        box.querySelector(".box-h").click();
+        await sleep(140);
+      }
+      const ts = $$(".article .table-scroll").find(w => w.scrollWidth - w.clientWidth > 2);
+      if (!ts) {
+        ok("zero.table-scroll-hint", false, "没有可横向滚动的 .table-scroll");
+      } else {
+        const initMore = ts.classList.contains("has-more");
+        ts.scrollLeft = ts.scrollWidth;
+        ts.dispatchEvent(new Event("scroll"));
+        await sleep(80);
+        const endMore = ts.classList.contains("has-more");
+        ok("zero.table-scroll-hint", initMore && !endMore,
+          "scrollWidth=" + ts.scrollWidth + " clientWidth=" + ts.clientWidth +
+          " 初始has-more=" + initMore + " 滚底has-more=" + endMore);
+      }
+    }
     await goHomeViaDrawer();
   }
 
@@ -404,6 +447,7 @@ function buildPayload() {
   if (!CS4 || !(await enterGuide(CS4.game))) {
     ok("drawer.cs4-expand-aria", false, "进不了闪轨4");
     ok("drawer.cs4-guide-drop-aria", false, "进不了闪轨4");
+    ok("drawer.cs4-esc-guide-drop", false, "进不了闪轨4");
     ok("drawer.cs4-chapter-switch-title", false, "进不了闪轨4");
   } else {
     $("#btn-menu").click(); await sleep(200);
@@ -428,10 +472,11 @@ function buildPayload() {
       ok("drawer.cs4-expand-aria", wasClosed && opened && closed,
         "初始合=" + wasClosed + " 展开=" + opened + " 收起=" + closed);
     }
-    // 作品下拉框 aria 同步
+    // 作品下拉框 aria 同步 + Escape 只收下拉再收抽屉
     const ddBtn = $(".drawer .guide-drop-btn");
     if (!ddBtn) {
       ok("drawer.cs4-guide-drop-aria", false, "没有作品下拉框");
+      ok("drawer.cs4-esc-guide-drop", false, "没有作品下拉框");
     } else {
       ddBtn.click(); await sleep(120);
       const openState = ddBtn.getAttribute("aria-expanded") === "true" &&
@@ -440,6 +485,17 @@ function buildPayload() {
       const closedState = ddBtn.getAttribute("aria-expanded") === "false" &&
         !$(".drawer .guide-drop.open");
       ok("drawer.cs4-guide-drop-aria", openState && closedState, "开=" + openState + " 合=" + closedState);
+
+      ddBtn.click(); await sleep(120);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await sleep(120);
+      const esc1DrawerOpen = document.body.classList.contains("drawer-open");
+      const esc1DropClosed = !$(".drawer .guide-drop.open") && ddBtn.getAttribute("aria-expanded") === "false";
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await sleep(160);
+      const esc2DrawerClosed = !document.body.classList.contains("drawer-open");
+      ok("drawer.cs4-esc-guide-drop", esc1DrawerOpen && esc1DropClosed && esc2DrawerClosed,
+        "首次Esc(抽屉仍开=" + esc1DrawerOpen + ",下拉已关=" + esc1DropClosed + ") 二次Esc(抽屉已关=" + esc2DrawerClosed + ")");
     }
     // 抽屉切章：顶栏标题更新、抽屉关闭
     const chIdx = 2;

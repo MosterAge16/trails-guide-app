@@ -39,6 +39,8 @@
   --shadow-1: 0 1px 2px rgba(31, 35, 42, 0.06), 0 1px 3px rgba(31, 35, 42, 0.08);
   --shadow-2: 0 2px 6px rgba(31, 35, 42, 0.08), 0 6px 16px rgba(31, 35, 42, 0.1);
   --shadow-3: 0 8px 24px rgba(16, 18, 22, 0.18), 0 16px 48px rgba(16, 18, 22, 0.16);
+  --table-fade: linear-gradient(to left, rgba(245, 243, 238, 0.92), rgba(245, 243, 238, 0));
+  --table-fade-shadow: inset -10px 0 10px -8px rgba(31, 35, 42, 0.28);
 
   /* the four marker colours used by the original guide */
   --c-item: #1a7f3f;
@@ -76,6 +78,8 @@
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-2: 0 2px 8px rgba(0, 0, 0, 0.45);
   --shadow-3: 0 8px 28px rgba(0, 0, 0, 0.6);
+  --table-fade: linear-gradient(to left, rgba(16, 18, 22, 0.92), rgba(16, 18, 22, 0));
+  --table-fade-shadow: inset -12px 0 12px -6px rgba(0, 0, 0, 0.72), inset -1px 0 0 rgba(156, 173, 255, 0.28);
   --c-item: #74d98c;
   --c-name: #d8aaec;
   --c-note: #ff9fc6;
@@ -190,8 +194,16 @@ a { color: var(--accent); }
    renderChapter wraps each one in .table-scroll so a sheet wider than the
    column pans sideways in place instead of stretching the whole page. */
 .table-scroll {
+  display: flex; align-items: stretch;
   margin: 1.2rem 0; overflow-x: auto; -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+}
+.table-scroll > table { flex: none; }
+.table-scroll.has-more::after {
+  content: ""; flex: none; position: sticky; right: 0;
+  width: 28px; margin-left: -28px; pointer-events: none;
+  background: var(--table-fade);
+  box-shadow: var(--table-fade-shadow);
 }
 .article-body table {
   margin: 0; border-collapse: separate; border-spacing: 0; font-size: 0.88em;
@@ -366,6 +378,7 @@ body.drawer-open .drawer { transform: none; }
 .guide-drop-btn .chev { width: 16px; height: 16px; margin-left: auto; color: var(--ink-3); flex: none; transition: transform var(--t-2) ease-out; }
 .guide-drop.open .guide-drop-btn .chev { transform: rotate(180deg); }
 .gd-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gd, var(--accent)); flex: none; }
+:root[data-theme="dark"] .gd-dot { background: var(--gd-dark, var(--gd, var(--accent))); }
 .gd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .guide-drop-list {
   display: none; position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: var(--z-content);
@@ -550,6 +563,7 @@ body.home #top::before { content: ""; width: 44px; flex: none; } /* keeps the ti
 }
 .game-card:active { background: var(--surface-2); transform: scale(0.985); box-shadow: none; }
 .gc-accent { width: 5px; align-self: stretch; border-radius: var(--r-full); background: var(--gc, var(--accent)); flex: none; }
+:root[data-theme="dark"] .gc-accent { background: var(--gc-dark, var(--gc, var(--accent))); }
 .gc-main { flex: 1; min-width: 0; }
 .gc-game { display: block; font-weight: 700; font-size: 1.05rem; }
 .gc-name { display: block; margin-top: 3px; color: var(--ink-2); font-size: 0.86rem; }
