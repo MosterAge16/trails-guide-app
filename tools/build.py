@@ -41,6 +41,15 @@ def load_guides():
         author = data.get("author", "")
         if author == "请输入用户名":  # placeholder the site left in some pages' meta author
             author = ""
+        def pick_thumb():
+            """First chapter image big enough to be a game screenshot (>=20KB), else None."""
+            for c in data["chapters"]:
+                for key in re.findall(r'src="img://([^"]+)"', c["html"]):
+                    info = data["images"].get(key.rsplit("/", 1)[-1])  # src keys carry the guide-id prefix, images are keyed by stem
+                    if info and (CACHE / "img" / meta["id"] / info["file"]).stat().st_size >= 20 * 1024:
+                        return key
+            return None
+
         guides.append({
             "id": meta["id"],
             "game": meta["game"],
@@ -53,6 +62,15 @@ def load_guides():
             "chapters": [{"title": c["title"], "html": c["html"]} for c in data["chapters"]],
             "index": data["index"],
         })
+        gallery_thumb = CACHE / "img" / "thumbs" / (meta["id"] + ".webp")
+        if gallery_thumb.exists():
+            key = "thumbs/" + meta["id"]
+            files[key] = (gallery_thumb, "image/webp")
+            guides[-1]["thumb"] = key
+        else:
+            thumb = pick_thumb()
+            if thumb is not None:
+                guides[-1]["thumb"] = thumb
         for stem, info in data["images"].items():
             files[meta["id"] + "/" + stem] = (CACHE / "img" / meta["id"] / info["file"], info["mime"])
     return guides, files
@@ -101,6 +119,7 @@ def load_gifts():
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     guides, files = load_guides()
+    print("thumbs: %d/%d" % (sum(1 for g in guides if "thumb" in g), len(guides)))
     if not guides:
         sys.exit("nothing to build")
     notes, note_files = load_notes()

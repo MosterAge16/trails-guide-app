@@ -652,6 +652,7 @@
         h("span", { class: "gc-game", text: g.game }),
         h("span", { class: "gc-name", text: g.name }),
         h("span", { class: "gc-progress", text: progress })),
+      g.thumb ? h("img", { class: "gc-thumb", src: resolveImage(g.thumb), alt: "" }) : null,
       icon("chevron-right", "chev"));
   }
 
