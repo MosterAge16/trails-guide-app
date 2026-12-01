@@ -628,11 +628,91 @@ def build_fc_notes(data, images=None):
     }
 
 
+# ---------------------------------------------------------------- 空之轨迹SC
+
+def battle_rows_sc(data_rows, source, images):
+    """SC battle: 16 columns — same layout as 3rd's battle table, located by 出现区域."""
+    EFF7 = ["地", "水", "火", "风", "时", "空", "幻"]
+    STATUS = [
+        ("中毒/冻结/石化/睡眠", ["中毒", "冻结", "石化", "睡眠"]),
+        ("封魔/黑暗/封技/混乱", ["封魔", "黑暗", "封技", "混乱"]),
+        ("气绝/即死/愤怒/MOV降低", ["气绝", "即死", "愤怒", "MOV降低"]),
+        ("STR降低/DEF降低/SPD降低/ADF降低", ["STR降低", "DEF降低", "SPD降低", "ADF降低"]),
+    ]
+    DEBUFF = ["AGL降低", "延迟"]
+    out = []
+    for row in data_rows:
+        r = cells(row, 16)
+        drops = [d for d in r[2].splitlines() if d.strip()]
+        out.append({
+            "id": int(r[0]),
+            "name": r[1],
+            "chip": short3(r[3]),
+            "sub": [r[4] + (f" · Lv{r[5]}" if r[5] else "")],
+            "detail": [
+                {"label": "掉落物", "text": "、".join(drops) or "—"},
+                {"grid": [{"b": "HP / STR / DEF", "text": r[6] or "—"},
+                          {"b": "ATS / ADF / SPD", "text": r[7] or "—"},
+                          {"b": "EXP", "text": r[8] or "—"}]},
+                kv_block("属性有效率", r[9].split("/"), EFF7, r[9]),
+                *(kv_block(title, r[10 + i].split("/"), labels, r[10 + i]) for i, (title, labels) in enumerate(STATUS)),
+                kv_block("能力降低", r[14].split("/"), DEBUFF, r[14]),
+                kv_block("耀晶片", r[15].split("/"), EFF7, r[15]),
+            ],
+            "filter": {"loc": r[3]},
+        })
+    return out, [count_filter("loc", "出现区域", out)]
+
+
+def build_sc_notes(data, images=None):
+    """SC notes: battle / fish / books / cooking. Fish shares 零轨's six-column
+    layout (图标/鱼名/钓鱼点/钓饵/掉落物); books and cooking share FC's layouts."""
+    gid = "sc-notes"
+    source = "https://trails-game.com/walkthrough/sc-note/"
+    icons = {}
+    battle, battle_filters = battle_rows_sc(data["battle"]["rows"], source, icons)
+    # 珍珠草's icon is a dead asset on the CDN (404 for every size/extension variant);
+    # blank it so those five rows render text-only instead of failing the download.
+    fish_rows = [list(r) for r in data["fish"]["rows"]]
+    for r in fish_rows:
+        if "珍珠草.png" in (r[1] or ""):
+            r[1] = ""
+    fish, fish_filters = convert_fish_zero(fish_rows, gid, source, icons)
+    books, book_filters = convert_books(data["books"]["rows"])
+    cooking = []
+    for row in data["cooking"]["rows"]:
+        r = cells(row, 5)
+        cooking.append({"id": int(r[0]), "name": r[2], "chip": r[1],
+                        "sub": [r[3], r[4]], "filter": {"type": r[1]}})
+    types_seen = uniq_in_order([c["filter"]["type"] for c in cooking])
+    types = [t for t in TYPE_ORDER if t in types_seen] + sorted(set(types_seen) - set(TYPE_ORDER))
+    cooking.sort(key=lambda c: (types.index(c["filter"]["type"]), c["id"]))
+    cooking_filter = {"key": "type", "label": "料理类型",
+                      "options": [{"key": t, "label": t, "count": sum(1 for c in cooking if c["filter"]["type"] == t)} for t in types]}
+    content = {
+        "source": source,
+        "tabs": [
+            {"key": "battle", "label": "战斗", "filters": battle_filters},
+            {"key": "fish", "label": "鱼", "filters": fish_filters},
+            {"key": "books", "label": "书籍", "filters": book_filters},
+            {"key": "cooking", "label": "料理", "filters": [cooking_filter]},
+        ],
+        "rows": {"battle": battle, "fish": fish, "books": books, "cooking": cooking},
+        "fetched": datetime.date.today().isoformat(),
+    }
+    if icons:
+        content["images"] = icons
+    return content
+
+
 # ---------------------------------------------------------------- driver
 
 GAMES = {
     "fc-walkthrough": {
         "raw": "fc-notes-tables.json", "out": "fc-notes", "build": build_fc_notes, "gifts": None,
+    },
+    "sc-walkthrough": {
+        "raw": "sc-notes-tables.json", "out": "sc-notes", "build": build_sc_notes, "gifts": None,
     },
     "3rd-walkthrough": {
         "raw": "notes-tables.json", "out": "3rd-notes", "build": build_3rd, "gifts": None,

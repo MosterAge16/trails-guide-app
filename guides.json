@@ -11,6 +11,17 @@
     ]
   },
   {
+    "id": "sc-walkthrough",
+    "game": "空之轨迹SC",
+    "name": "剧情攻略",
+    "color": "#b8477e",
+    "url": "https://trails-game.com/walkthrough/sc-walkthrough/",
+    "notes": "sc-notes",
+    "related": [
+      { "label": "笔记（战斗 / 鱼 / 书籍 / 料理）", "url": "https://trails-game.com/walkthrough/sc-note/" }
+    ]
+  },
+  {
     "id": "3rd-walkthrough",
     "game": "空之轨迹3rd",
     "name": "剧情攻略",
