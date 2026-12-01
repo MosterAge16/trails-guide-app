@@ -707,12 +707,13 @@ def build_sc_notes(data, images=None):
 
 # ---------------------------------------------------------------- 闪之轨迹Ⅰ
 
-def battle_rows_1(data_rows, source, images):
-    """闪轨Ⅰ battle: 14 columns — HP/EXP/STR and DEF/ATS/ADF/SPD grids, 崩解 four values,
-    耀晶石 over seven elements plus a plain 耀晶块 count, status in three groups of five."""
+def battle_rows_1(data_rows, source, images, status_b_labels=None):
+    """闪轨Ⅰ/Ⅱ battle: 14 columns — HP/EXP/STR and DEF/ATS/ADF/SPD grids, 崩解 four values,
+    耀晶石 over seven elements plus a plain 耀晶块 count, status in three groups of five.
+    Ⅱ spells status #2-4 气绝 where Ⅰ writes 昏厥; pass status_b_labels to match the site."""
     EFF7 = ["地", "水", "火", "风", "时", "空", "幻"]
     STATUS_A = ["中毒", "封技", "封魔", "黑暗", "睡眠"]
-    STATUS_B = ["炎伤", "冻结", "石化", "昏厥", "混乱"]
+    STATUS_B = status_b_labels or ["炎伤", "冻结", "石化", "昏厥", "混乱"]
     STATUS_C = ["即死", "恶梦", "延迟", "消失", "能力降低"]
     out = []
     for row in data_rows:
@@ -784,6 +785,56 @@ def build_coldsteel1(data, images):
     return content
 
 
+def convert_fish_cs2(rows, gid, source, images):
+    """闪轨Ⅱ鱼: id/图标/鱼名/钓鱼点数/CP/钓鱼点/掉落物/钓竿 — 钓鱼点数 and CP go to
+    detail, filterable by 钓鱼点."""
+    out = []
+    for row in rows:
+        r = cells(row, 8)
+        icon = ""
+        url = img_url(r[1])
+        if url:
+            stem = re.sub(r"-\d+x\d+", "", Path(urllib.request.urlparse(url).path).stem)
+            icon = download_icon(url, source, gid, stem, images)
+        out.append({"id": int(r[0]), "name": r[2], "icon": icon, "sub": [r[5]],
+                    "detail": [{"label": "钓鱼点数", "text": r[3] or "—"},
+                               {"label": "CP", "text": r[4] or "—"},
+                               {"label": "掉落物", "text": r[6] or "—"},
+                               {"label": "钓竿", "text": r[7] or "—"}],
+                    "filter": {"spot": r[5]}})
+    return out, [count_filter("spot", "钓鱼点", out)]
+
+
+def build_coldsteel2(data, images):
+    """闪轨Ⅱ notes: same five-table layout as Ⅰ — battle / characters / fish / books /
+    cooking (no rods, no cards). Fish carries an extra 钓鱼点数 column; battle spells
+    昏厥 as 气绝."""
+    gid = "coldsteel2-notes"
+    source = "https://trails-game.com/walkthrough/coldsteel2-notes/"
+    battle, battle_filters = battle_rows_1(data["battle"]["rows"], source, images,
+                                           status_b_labels=["炎伤", "冻结", "石化", "气绝", "混乱"])
+    characters, char_filters = convert_characters(data["characters"]["rows"])
+    fish, fish_filters = convert_fish_cs2(data["fish"]["rows"], gid, source, images)
+    books, book_filters = convert_books(data["books"]["rows"])
+    cooking, cook_filters = convert_cooking(data["cooking"]["rows"])
+    content = {
+        "source": source,
+        "tabs": [
+            {"key": "battle", "label": "战斗", "filters": battle_filters},
+            {"key": "characters", "label": "人物", "filters": char_filters},
+            {"key": "fish", "label": "鱼", "filters": fish_filters},
+            {"key": "books", "label": "书籍", "filters": book_filters},
+            {"key": "cooking", "label": "料理", "filters": cook_filters},
+        ],
+        "rows": {"battle": battle, "characters": characters, "fish": fish,
+                 "books": books, "cooking": cooking},
+        "fetched": datetime.date.today().isoformat(),
+    }
+    if images:
+        content["images"] = images
+    return content
+
+
 # ---------------------------------------------------------------- driver
 
 GAMES = {
@@ -814,6 +865,9 @@ GAMES = {
     },
     "coldsteel1-walkthrough": {
         "raw": "coldsteel1-notes-tables.json", "out": "coldsteel1-notes", "build": build_coldsteel1, "gifts": None,
+    },
+    "coldsteel2-walkthrough": {
+        "raw": "coldsteel2-notes-tables.json", "out": "coldsteel2-notes", "build": build_coldsteel2, "gifts": None,
     },
 }
 
