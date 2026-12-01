@@ -213,8 +213,15 @@
     const i = S.chapter;
     const next = g.chapters[i + 1];
     const read = isRead(g, i);
-    const end = h("div", { class: "ch-end" },
-      h("button", { class: "ghost", onclick: () => { toggle("read", g, i); render(); } }, read ? "取消已读标记" : "标记本话已读"));
+    const markBtn = h("button", {
+      class: "ghost",
+      onclick: () => {
+        toggle("read", g, i);
+        markBtn.textContent = isRead(g, i) ? "取消已读标记" : "标记本话已读";
+        renderDrawer();
+      },
+    }, read ? "取消已读标记" : "标记本话已读");
+    const end = h("div", { class: "ch-end" }, markBtn);
     if (next) {
       end.append(h("button", { class: "primary", onclick: () => goChapter(i + 1, true) },
         h("span", { class: "small", text: "下一话" }),
@@ -291,12 +298,13 @@
       h("button", {
         class: "check" + (done ? " done" : ""),
         "aria-label": done ? "取消完成标记" : "标记为已完成",
-        onclick: event => { event.stopPropagation(); toggle("done", g, e.id); render(); },
+        onclick: event => { event.stopPropagation(); toggle("done", g, e.id); render(true); },
       }, done ? icon("check") : null),
       h("div", { class: "entry-body" }, title, detail));
   }
 
-  function renderList(view, g) {
+  function renderList(view, g, keepScroll) {
+    const at = keepScroll ? view.scrollTop : 0;
     // doors grouped by kind (月/星/太阳), each entry in story order
     const groupOf = e => e.kind;
     const items = g.sections
@@ -326,7 +334,7 @@
     if (!shown.length) list.append(h("div", { class: "list-end", text: doneCount ? "全部完成" : "暂无内容" }));
     view.textContent = "";
     view.append(list);
-    view.scrollTop = 0;
+    view.scrollTop = at;
   }
 
   /* ---------- notes: generic tabbed lists ---------- */
@@ -422,7 +430,7 @@
         h("button", {
           class: "check" + (done ? " done" : ""),
           "aria-label": done ? "取消已送标记" : "标记为已送",
-          onclick: event => { event.stopPropagation(); toggle("done", g, "gift-" + x.id); render(); },
+          onclick: event => { event.stopPropagation(); toggle("done", g, "gift-" + x.id); render(true); },
         }, done ? icon("check") : null),
         h("div", { class: "nrow static" },
           h("span", { class: "n-main" },
@@ -495,7 +503,15 @@
         h("button", {
           class: "check" + (read ? " done" : ""),
           "aria-label": read ? "取消已读标记" : "标记为已读",
-          onclick: event => { event.stopPropagation(); toggle("read", g, i); render(); },
+          onclick: event => {
+            event.stopPropagation();
+            toggle("read", g, i);
+            renderDrawer();
+            if (!S.home && S.tab === "read" && i === S.chapter) {
+              const btn = $(".ch-end .ghost");
+              if (btn) btn.textContent = isRead(g, i) ? "取消已读标记" : "标记本话已读";
+            }
+          },
         }, read ? icon("check") : null)));
     const oc = openChapters();
     const row = h("div", { class: "ch-row" + (oc[i] ? " open" : "") + (i === S.chapter ? " current" : "") }, line);
@@ -503,7 +519,7 @@
       line.append(h("button", {
         class: "expand",
         "aria-label": oc[i] ? "收起小节" : "展开小节",
-        onclick: event => { event.stopPropagation(); oc[i] = !oc[i]; render(); },
+        onclick: event => { event.stopPropagation(); oc[i] = !oc[i]; renderDrawer(); },
       }, icon("chevron-right")));
       const secList = h("div", { class: "sec-list" });
       sections.forEach(e => {
@@ -551,8 +567,12 @@
     const body = h("div", { class: "drawer-body" });
     g.chapters.forEach((ch, i) => body.append(chapterRow(g, ch, i)));
     const drawer = $(".drawer");
+    const prevBody = $(".drawer-body", drawer);
+    const at = prevBody && drawer.dataset.guide === g.id ? prevBody.scrollTop : 0;
+    drawer.dataset.guide = g.id;
     drawer.textContent = "";
     drawer.append(head, body);
+    body.scrollTop = at;
   }
 
   function switchGuide(id) {
@@ -678,7 +698,7 @@
     render();
   }
 
-  function render() {
+  function render(keepScroll) {
     const view = $("#view");
     document.body.classList.toggle("home", S.home);
     renderTop();
@@ -687,9 +707,9 @@
     } else {
       const g = guide();
       if (S.tab === "read") renderChapter(view, g);
-      else if (S.tab === "doors") renderList(view, g);
-      else if (S.tab === "gifts") renderGifts(view);
-      else renderNotes(view);
+      else if (S.tab === "doors") renderList(view, g, keepScroll);
+      else if (S.tab === "gifts") renderGifts(view, keepScroll);
+      else renderNotes(view, keepScroll);
     }
     renderTabs();
     renderDrawer();
