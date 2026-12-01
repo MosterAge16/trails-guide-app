@@ -85,8 +85,19 @@ def main():
         sys.exit("dist/www is missing: run tools/build.py first")
 
     today = datetime.date.today()
-    version_code = int(today.strftime("%Y%m%d")) * 100
-    version_name = today.isoformat()
+    # release version comes from the VERSION file (vX.Y; bump by hand each update, carry at 10)
+    version_file = ROOT / "VERSION"
+    if not version_file.exists():
+        sys.exit("VERSION file is missing (e.g. \"1.1\"): it names the release")
+    version = version_file.read_text(encoding="utf-8").strip()
+    try:
+        major, minor = (int(p) for p in version.split("."))
+    except ValueError:
+        sys.exit(f"VERSION must be in the form \"M.m\", got: {version!r}")
+    # date keeps the code above the old date-only builds; major*10+minor keeps it
+    # monotonic in version order (v1.9 -> v2.0 carries past 19)
+    version_code = int(today.strftime("%Y%m%d")) * 100 + major * 10 + minor
+    version_name = version
     if WORK.exists():
         shutil.rmtree(WORK)
     shutil.copytree(www, WORK / "assets" / "www")
