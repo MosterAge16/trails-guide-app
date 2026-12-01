@@ -6,9 +6,7 @@
     "color": "#c1672c",
     "url": "https://trails-game.com/walkthrough/fc-walkthrough/",
     "notes": "fc-notes",
-    "related": [
-      { "label": "笔记（战斗 / 书籍 / 料理）", "url": "https://trails-game.com/walkthrough/fc-notes/" }
-    ]
+    "related": []
   },
   {
     "id": "sc-walkthrough",
@@ -17,9 +15,7 @@
     "color": "#b8477e",
     "url": "https://trails-game.com/walkthrough/sc-walkthrough/",
     "notes": "sc-notes",
-    "related": [
-      { "label": "笔记（战斗 / 鱼 / 书籍 / 料理）", "url": "https://trails-game.com/walkthrough/sc-note/" }
-    ]
+    "related": []
   },
   {
     "id": "3rd-walkthrough",
@@ -29,7 +25,6 @@
     "url": "https://trails-game.com/walkthrough/3rd-walkthrough/",
     "notes": "3rd-notes",
     "related": [
-      { "label": "笔记（人物 / 战斗 / 钓鱼 / 料理）", "url": "https://trails-game.com/walkthrough/3rd-notes/" },
       { "label": "奖杯", "url": "https://trails-game.com/walkthrough/3rd-trophy/" },
       { "label": "数据（回路 / 装备 / 技能 / 魔法）", "url": "https://trails-game.com/data/3rd-data/" }
     ]
@@ -41,9 +36,7 @@
     "color": "#3a7bbf",
     "url": "https://trails-game.com/walkthrough/zero-kai-walkthrough/",
     "notes": "zero-notes",
-    "related": [
-      { "label": "笔记（战斗 / 钓鱼 / 书籍 / 料理）", "url": "https://trails-game.com/walkthrough/zero-notes/" }
-    ]
+    "related": []
   },
   {
     "id": "azure-walkthrough",
@@ -52,9 +45,7 @@
     "color": "#2e8f85",
     "url": "https://trails-game.com/walkthrough/azure-walkthrough/",
     "notes": "azure-notes",
-    "related": [
-      { "label": "笔记（战斗 / 钓鱼 / 书籍 / 料理 / 家具 / 组件）", "url": "https://trails-game.com/walkthrough/ao-note/" }
-    ]
+    "related": []
   },
   {
     "id": "coldsteel3-walkthrough",
@@ -65,7 +56,6 @@
     "notes": "coldsteel3-notes",
     "gifts": "coldsteel3-gifts",
     "related": [
-      { "label": "笔记（战斗 / 人物 / 钓鱼 / 书籍 / 料理 / 卡牌）", "url": "https://trails-game.com/walkthrough/coldsteel3-notes/" },
       { "label": "数据（礼物以外的部分：人物 / 魔法 / 物品 / 装备 / 回路）", "url": "https://trails-game.com/data/coldsteel3-data/" }
     ]
   },
@@ -78,7 +68,6 @@
     "notes": "coldsteel4-notes",
     "gifts": "coldsteel4-gifts",
     "related": [
-      { "label": "笔记（战斗 / 人物 / 钓鱼 / 书籍 / 料理 / 卡牌）", "url": "https://trails-game.com/walkthrough/coldsteel4-notes/" },
       { "label": "数据（礼物以外的部分：人物 / 魔法 / 物品 / 装备 / 回路）", "url": "https://trails-game.com/data/coldsteel4-data/" }
     ]
   }
