@@ -118,6 +118,8 @@
     chapter: 0,
     font: FONT_SCALES[saved.font] ? saved.font : 1,
     theme: THEMES.some(t => t[0] === saved.theme) ? saved.theme : "auto",
+    searchScope: saved.searchScope === "all" ? "all" : "guide",
+    recent: Array.isArray(saved.recent) ? saved.recent : [], // last 10 search queries
     pos: saved.pos || {},       // guide id -> { ch, ratio }: where each guide was left
     read: saved.read || {},     // guide id -> chapters marked as read
     done: saved.done || {},     // guide id -> ids of doors / boss fights ticked off
@@ -360,6 +362,16 @@
     scrollToNode($$(BLOCKS, $(".article-body"))[block]);
   }
 
+  // search hit on a checklist section (月/星/太阳之门): land on the chapter and flash the box
+  function openSection(gid, secId) {
+    if (gid !== S.guide) {
+      S.guide = gid;
+      persist("guide", gid);
+      S.openChapters = {};
+    }
+    jumpToSection(guide(), secId);
+  }
+
   /* ---------- check lists (doors / boss fights) ---------- */
   const KIND_ORDER = { moon: 0, star: 1, sun: 2 };
 
@@ -566,6 +578,11 @@
   }
 
   function openNoteHit(jump) {
+    if (jump.g && jump.g !== S.guide) { // all-scope search may land in another game
+      S.guide = jump.g;
+      persist("guide", jump.g);
+      S.openChapters = {};
+    }
     if (jump.tab === "gifts") {
       S.tab = "gifts";
     } else {
@@ -923,38 +940,58 @@
   window.TrailsBack = goBack;
 
   /* ---------- search ---------- */
-  const searchIndex = {}; // guide id -> entries; searching stays inside the selected game
+  const searchIndex = {}; // guide id -> entries, built lazily on first use
+  const PY = window.PINYIN || {}; // build-time table (pypinyin): char -> pinyin initial
 
-  function buildSearchIndex() {
+  function pyOf(text) {
+    let out = "";
+    for (const ch of String(text)) {
+      if (PY[ch]) out += PY[ch];
+      else if (/[a-zA-Z0-9]/.test(ch)) out += ch.toLowerCase();
+    }
+    return out;
+  }
+
+  function ensureIndex(gid) {
+    if (searchIndex[gid]) return;
+    const g = GUIDES.find(x => x.id === gid);
+    const items = [];
     const tpl = document.createElement("template");
-    GUIDES.forEach(g => {
-      const items = [];
-      g.chapters.forEach((ch, ci) => {
-        tpl.innerHTML = ch.html;
-        $$(BLOCKS, tpl.content).forEach((block, bi) => {
-          const copy = block.cloneNode(true);
-          $$("br", copy).forEach(br => br.replaceWith(" · "));
-          items.push({ g: g.id, ch: ci, b: bi, text: copy.textContent.replace(/\s+/g, " ").trim() });
-        });
+    g.chapters.forEach((ch, ci) => {
+      tpl.innerHTML = ch.html;
+      $$(BLOCKS, tpl.content).forEach((block, bi) => {
+        const copy = block.cloneNode(true);
+        $$("br", copy).forEach(br => br.replaceWith(" · "));
+        const text = copy.textContent.replace(/\s+/g, " ").trim();
+        items.push({ g: gid, ch: ci, b: bi, text, py: pyOf(text), type: "章节正文" });
       });
-      const n = NOTES[g.id];
-      if (n) {
-        n.tabs.forEach(t => (n.rows[t.key] || []).forEach(r => items.push({
-          g: g.id, where: "笔记 · " + t.label,
-          jump: { tab: "notes", sub: t.key, id: "note-" + t.key + "-" + r.id },
-          text: [r.name, r.chip].concat(r.sub || []).filter(Boolean).join(" "),
-        })));
-      }
-      const gf = GIFTS[g.id];
-      if (gf) {
-        gf.rows.forEach(x => items.push({
-          g: g.id, where: "礼物 · " + x.who,
-          jump: { tab: "gifts", id: "gift-" + x.id },
-          text: [x.name, x.who, x.when, x.how, x.effect].filter(Boolean).join(" "),
-        }));
-      }
-      searchIndex[g.id] = items;
     });
+    const n = NOTES[gid];
+    if (n) {
+      n.tabs.forEach(t => (n.rows[t.key] || []).forEach(r => {
+        const detailText = (r.detail || []).map(d =>
+          d.grid ? d.grid.map(c => (c.b ? c.b + " " : "") + (c.text || "")).join(" ")
+            : d.kv ? (d.label || "") + " " + d.kv.map(p => p[0] + " " + p[1]).join(" ")
+              : (d.label || "") + " " + (d.text || "")).join(" ");
+        const text = [r.name, r.chip].concat(r.sub || [], detailText).filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+        items.push({
+          g: gid, jump: { g: gid, tab: "notes", sub: t.key, id: "note-" + t.key + "-" + r.id },
+          text, py: pyOf(text), type: "笔记 · " + t.label,
+        });
+      }));
+    }
+    const gf = GIFTS[gid];
+    if (gf) {
+      gf.rows.forEach(x => {
+        const text = [x.name, x.who, x.when, x.how, x.effect].filter(Boolean).join(" ");
+        items.push({ g: gid, jump: { g: gid, tab: "gifts", id: "gift-" + x.id }, text, py: pyOf(text), type: "礼物" });
+      });
+    }
+    g.sections.filter(e => KIND_LABEL[e.kind]).forEach(e => {
+      const text = [e.name || e.title, e.condition, e.reward].filter(Boolean).join(" ");
+      items.push({ g: gid, sec: e.id, text, py: pyOf(text), type: "之门 · " + KIND_LABEL[e.kind] });
+    });
+    searchIndex[gid] = items;
   }
 
   function snippet(text, terms) {
@@ -970,30 +1007,86 @@
   }
 
   function runSearch(query) {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const raw = String(query).trim();
+    const terms = raw.toLowerCase().split(/\s+/).filter(Boolean);
     const out = $(".search-results");
     out.textContent = "";
     if (!terms.length) {
+      renderSearchIdle(out);
+      return;
+    }
+    ensureIndex(S.guide);
+    if (S.searchScope === "all") GUIDES.forEach(g => ensureIndex(g.id));
+    const pool = S.searchScope === "all"
+      ? GUIDES.reduce((acc, g) => acc.concat(searchIndex[g.id]), [])
+      : searchIndex[S.guide];
+    const pureAscii = t => /^[a-z0-9]+$/.test(t);
+    const hits = pool.filter(item => terms.every(t => {
+      const low = item.text.toLowerCase();
+      return low.indexOf(t) >= 0 || (pureAscii(t) && item.py.indexOf(t) >= 0);
+    }));
+    hits.slice(0, 80).forEach(item => {
+      const g = GUIDES.filter(x => x.id === item.g)[0];
+      const ch = item.ch != null ? g.chapters[item.ch] : null;
+      const loc = ch ? ch.label + " " + ch.name
+        : item.sec ? ((g.sections.find(e => e.id === item.sec) || {}).name || (g.sections.find(e => e.id === item.sec) || {}).title || "")
+        : "";
+      const where = (S.searchScope === "all" ? g.game + " · " : "") + loc;
+      out.append(h("button", {
+        class: "hit",
+        onclick: () => {
+          rememberRecent(raw);
+          closeOverlay("search");
+          if (item.jump) openNoteHit(item.jump);
+          else if (item.sec) openSection(item.g, item.sec);
+          else openBlock(g, item.ch, item.b);
+        },
+      },
+        h("span", { class: "hit-line" },
+          item.type ? h("span", { class: "hit-type", text: item.type }) : null,
+          h("span", { class: "where", text: where })),
+        h("span", { class: "text", html: snippet(item.text, terms) })));
+    });
+    if (!hits.length) out.append(h("div", { class: "hint", text: "没有找到「" + raw + "」" }));
+    else if (hits.length > 80) out.append(h("div", { class: "hint", text: "共 " + hits.length + " 条，仅显示前 80 条" }));
+  }
+
+  /* recent queries: last 10, deduped, newest first */
+  function recentList() { return Array.isArray(S.recent) ? S.recent : []; }
+  function rememberRecent(query) {
+    if (!query) return;
+    const list = recentList().filter(x => x !== query);
+    list.unshift(query);
+    S.recent = list.slice(0, 10);
+    persist("recent", S.recent);
+  }
+  function renderSearchIdle(out) {
+    const recent = recentList();
+    if (!recent.length) {
       out.append(h("div", { class: "hint", text: "输入关键词搜索攻略\n例如：暗物质 · 封印石 · 耀脉" }));
       return;
     }
-    const hits = (searchIndex[S.guide] || []).filter(item => {
-      const low = item.text.toLowerCase();
-      return terms.every(t => low.indexOf(t) >= 0);
-    });
-    hits.slice(0, 80).forEach(item => {
-      const g = item.jump ? null : GUIDES.filter(x => x.id === item.g)[0];
-      const ch = g ? g.chapters[item.ch] : null;
-      const where = item.jump ? item.where : ch.label + " " + ch.name;
-      out.append(h("button", {
-        class: "hit",
-        onclick: () => { closeOverlay("search"); if (item.jump) openNoteHit(item.jump); else openBlock(g, item.ch, item.b); },
+    const row = h("div", { class: "recent", role: "group", "aria-label": "最近搜索" },
+      h("div", { class: "recent-head" },
+        h("span", { class: "recent-label", text: "最近搜索" }),
+        h("button", {
+          class: "recent-clear",
+          onclick: () => {
+            S.recent = [];
+            persist("recent", S.recent);
+            out.textContent = "";
+            renderSearchIdle(out);
+          },
+        }, "清空")));
+    recent.forEach(q => row.append(h("button", {
+      class: "recent-chip",
+      onclick: () => {
+        const inp = $("#search-input");
+        inp.value = q;
+        runSearch(q);
       },
-        h("span", { class: "where", text: where }),
-        h("span", { class: "text", html: snippet(item.text, terms) })));
-    });
-    if (!hits.length) out.append(h("div", { class: "hint", text: "没有找到「" + query.trim() + "」" }));
-    else if (hits.length > 80) out.append(h("div", { class: "hint", text: "共 " + hits.length + " 条，仅显示前 80 条" }));
+    }, q)));
+    out.append(row);
   }
 
   /* ---------- settings ---------- */
@@ -1194,9 +1287,36 @@
     const searchBack = $("#search .icon-btn");
     searchBack.append(icon("arrow-left"));
     searchBack.addEventListener("click", () => closeOverlay("search"));
-    $("#search-input").addEventListener("input", event => runSearch(event.target.value));
-    // the soft keyboard's "search" key: results are already live, so just put the keyboard away
-    $("#search-input").addEventListener("search", () => $("#search-input").blur());
+    const searchInput = $("#search-input");
+    searchInput.addEventListener("input", event => runSearch(event.target.value));
+    // the soft keyboard's "search" key: results are already live, just put the keyboard away
+    searchInput.addEventListener("search", () => {
+      rememberRecent(searchInput.value.trim());
+      searchInput.blur();
+    });
+    // focused with an empty box: show recent queries (if any)
+    searchInput.addEventListener("focus", () => { if (!searchInput.value.trim()) runSearch(""); });
+    // search scope: current game (default) or everything, lazily indexing as needed
+    const scope = $("#search-scope");
+    [["guide", "当前作品"], ["all", "全部作品"]].forEach(([value, label]) => {
+      const btn = h("button", {
+        "data-scope": value,
+        "aria-pressed": String(S.searchScope === value),
+        onclick: () => {
+          if (S.searchScope === value) return;
+          S.searchScope = value;
+          persist("searchScope", value);
+          $$("#search-scope button").forEach(b => {
+            const on = b.dataset.scope === value;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-pressed", String(on));
+          });
+          runSearch(searchInput.value);
+        },
+      }, label);
+      if (S.searchScope === value) btn.classList.add("active");
+      scope.append(btn);
+    });
     $("#settings").addEventListener("click", event => {
       if (event.target === event.currentTarget) { closeOverlay("settings"); return; }
       // inside the APK the page cannot leave itself: ask the app to open the link in a browser
@@ -1291,7 +1411,6 @@
     });
     document.addEventListener("keydown", event => { if (event.key === "Escape") goBack(); });
 
-    buildSearchIndex();
     setupViewer();
     applyTheme();
     applyFont();

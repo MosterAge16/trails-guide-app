@@ -457,13 +457,38 @@ body.drawer-open .drawer { transform: none; }
 }
 .search-bar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .search-results { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+/* scope switch: current game / all games (.seg look, 44px touch targets) */
+.search .search-scope { flex: none; margin: 10px 12px 0; }
 .hint { padding: 36px 24px; text-align: center; color: var(--ink-3); font-size: 14px; line-height: 1.8; white-space: pre-line; }
+/* recent searches, shown while the empty box has focus */
+.recent { padding: 16px; display: flex; flex-wrap: wrap; gap: 10px 8px; align-items: center; }
+.recent-head { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+.recent-label { color: var(--ink-3); font-size: 13px; letter-spacing: 0.04em; }
+.recent-clear {
+  min-height: 44px; padding: 0 12px; border-radius: var(--r-s);
+  color: var(--accent); font-size: 13px; transition: background-color var(--t-1);
+}
+.recent-clear:active { background: var(--surface-2); }
+.recent-chip {
+  max-width: 100%; min-height: 44px; padding: 0 14px; border-radius: var(--r-full); border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink-2); font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition: background-color var(--t-1);
+}
+.recent-chip:active { background: var(--surface-2); }
 .hit {
   display: block; width: 100%; padding: 13px 16px; text-align: left; background: var(--surface);
   border-bottom: 1px solid var(--line); transition: background-color var(--t-1);
 }
 .hit:active { background: var(--surface-2); }
-.hit .where { font-size: 12px; color: var(--accent); font-weight: 700; }
+.hit-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 3px; }
+/* entry type badge: 章节正文 / 笔记 · 战斗 / 礼物 / 之门 · 月之门 … */
+.hit-type {
+  flex: none; padding: 2px 8px; border-radius: var(--r-full);
+  background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%;
+}
+.hit .where { font-size: 12px; color: var(--accent); font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hit .text { display: block; margin-top: 3px; font-size: 14px; line-height: 1.6; color: var(--ink-2); }
 mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
 

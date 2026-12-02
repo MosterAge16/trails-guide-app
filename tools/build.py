@@ -16,6 +16,11 @@ import shutil
 import sys
 from pathlib import Path
 
+try:
+    from pypinyin import pinyin, Style
+except ImportError:
+    sys.exit("pypinyin is required for the search initial table: python -m pip install pypinyin")
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC, CACHE, DIST = ROOT / "src", ROOT / "cache", ROOT / "dist"
 SINGLE_FILE = DIST / "轨迹攻略.html"
@@ -116,6 +121,20 @@ def load_gifts():
     return gifts
 
 
+def build_pinyin_table(*objects):
+    """char -> pinyin initial for every CJK char in the content, generated at
+    build time with pypinyin (MIT). The runtime maps each index entry's text
+    through this table to support first-letter (pinyin initial) queries."""
+    blob = "".join(json.dumps(obj, ensure_ascii=False) for obj in objects)
+    chars = sorted({ch for ch in blob if "\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"})
+    table = {}
+    for ch in chars:
+        letters = pinyin(ch, style=Style.FIRST_LETTER, errors="ignore")
+        if letters and letters[0]:
+            table[ch] = letters[0][0].lower()
+    return table
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     guides, files = load_guides()
@@ -140,6 +159,7 @@ def main():
     build = datetime.date.today().isoformat()
     notes_js = "window.NOTES=" + js_literal(notes) + ";\n"
     gifts_js = "window.GIFTS=" + js_literal(gifts) + ";\n"
+    py_js = "window.PINYIN=" + js_literal(build_pinyin_table(guides, notes, gifts)) + ";\n"
 
     # 1) folder variant: what the APK bundles
     www = DIST / "www"
@@ -156,7 +176,7 @@ def main():
         name = f"{i:03d}-{hashlib.md5(key.encode('utf-8')).hexdigest()[:10]}{EXT[mime]}"
         shutil.copyfile(src, www / "img" / name)
         paths[key] = "img/" + name
-    content = notes_js + gifts_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(paths) + ";\n"
+    content = py_js + notes_js + gifts_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(paths) + ";\n"
     (www / "content.js").write_text(content, encoding="utf-8")
     (www / "app.css").write_text(css, encoding="utf-8")
     (www / "app.js").write_text(js, encoding="utf-8")
@@ -169,7 +189,7 @@ def main():
         key: "data:" + mime + ";base64," + base64.b64encode(src.read_bytes()).decode("ascii")
         for key, (src, mime) in files.items()
     }
-    content = notes_js + gifts_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(embedded) + ";\n"
+    content = py_js + notes_js + gifts_js + "window.GUIDES=" + js_literal(guides) + ";\nwindow.IMAGES=" + js_literal(embedded) + ";\n"
     head = "<style>\n" + css + "\n</style>"
     body = "<script>\n" + content + "\n</script>\n<script>\n" + js + "\n</script>"
     DIST.mkdir(parents=True, exist_ok=True)

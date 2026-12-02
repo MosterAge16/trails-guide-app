@@ -344,6 +344,80 @@ function buildPayload() {
       }
     }
 
+    // ===== 2b. 搜索包：范围切换 / 类型徽标 / 拼音首字母 / 最近搜索 =====
+    {
+      const searchInput = $("#search-input");
+      const openSearch = async () => { $("#btn-search").click(); await sleep(160); };
+      const typeQuery = async q => {
+        searchInput.value = q;
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+        await sleep(240);
+      };
+      const pickScope = async v => {
+        const b = $("#search-scope button[data-scope='" + v + "']");
+        if (b) { b.click(); await sleep(v === "all" ? 600 : 200); }
+        return !!b;
+      };
+      const hitTexts = () => $$(".search-results .hit").map(x => x.textContent);
+
+      // 默认范围=当前作品：耀脉 命中 3rd 章节正文，where 不带游戏名前缀
+      await openSearch();
+      await typeQuery("耀脉");
+      const hitsGuide = $$(".search-results .hit");
+      const guideNoPrefix = hitsGuide.length >= 1 && hitsGuide.every(x => !x.textContent.includes("空之轨迹"));
+      // 记录最近搜索（软键盘 search 键路径）
+      searchInput.dispatchEvent(new Event("search", { bubbles: true }));
+      // 切到全部作品：惰性补建其余索引，耀脉 还应命中零轨章节
+      const allBtnOk = await pickScope("all");
+      await typeQuery("耀脉");
+      const hitsAll = $$(".search-results .hit");
+      const has3rd = hitsAll.some(x => x.textContent.includes("空之轨迹3rd"));
+      const hasZero = hitsAll.some(x => x.textContent.includes("零之轨迹"));
+      ok("search.scope-toggle", allBtnOk && guideNoPrefix && hitsAll.length > hitsGuide.length && has3rd && hasZero,
+        "当前作品=" + hitsGuide.length + " 条(无前缀=" + guideNoPrefix + ") 全部作品=" + hitsAll.length +
+        " 条(含3rd=" + has3rd + " 含零轨=" + hasZero + ")");
+
+      // 笔记条目入索引：搜 气绝（+ 盔壳蝎 收窄到闪2 条目，气绝 单词命中 1498 条会被前 80 条截断），
+      // 命中闪2 笔记·战斗，带类型徽标
+      await typeQuery("气绝 盔壳蝎");
+      const qiHit = $$(".search-results .hit").find(x => {
+        const t = x.querySelector(".hit-type");
+        return t && t.textContent.indexOf("笔记 · 战斗") === 0 &&
+          x.textContent.indexOf("盔壳蝎") >= 0 && x.textContent.indexOf("闪之轨迹Ⅱ") >= 0;
+      });
+      ok("search.qijue-note-badge", !!qiHit, qiHit ? "命中闪2 笔记·战斗" : "未找到带 笔记·战斗 徽标的闪2 气绝命中");
+      searchInput.dispatchEvent(new Event("search", { bubbles: true }));
+
+      // 拼音首字母：纯字母 ym 命中 耀脉（当前作品=3rd）
+      await pickScope("guide");
+      await typeQuery("ym");
+      const pyHit = hitTexts().find(t => t.includes("耀脉"));
+      ok("search.pinyin-initial", !!pyHit, pyHit ? "ym → 耀脉" : "纯字母 ym 未命中 耀脉");
+
+      // 最近搜索 chips：清空输入框后出现 chips，点击即重搜
+      await typeQuery("");
+      const chips = $$(".search-results .recent-chip");
+      const chipLabels = chips.map(c => c.textContent);
+      const hasClear = !!$(".search-results .recent-clear");
+      const chipOk = chips.length >= 2 && chipLabels.includes("耀脉") && chipLabels.includes("气绝 盔壳蝎") && hasClear;
+      const chip = chips.find(c => c.textContent === "耀脉");
+      if (chip) { chip.click(); await sleep(240); }
+      const afterChip = $$(".search-results .hit");
+      ok("search.recent-chips", chipOk && afterChip.length >= 1 && afterChip.some(x => x.textContent.includes("耀脉")),
+        "chips=" + chipLabels.join("|") + " 清空钮=" + hasClear + " 点击重搜命中=" + afterChip.length + " 条");
+
+      // 清空最近搜索：chips 区被清掉（E4 回归）
+      await typeQuery("");
+      const clearBtn = $(".search-results .recent-clear");
+      if (clearBtn) { clearBtn.click(); await sleep(160); }
+      const afterClearChips = $$(".search-results .recent-chip").length;
+      const afterClearHead = !$(".search-results .recent");
+      const idleHintBack = !!$(".search-results .hint");
+      ok("search.recent-clear", !!clearBtn && afterClearChips === 0 && afterClearHead && idleHintBack,
+        "清空后 chips=" + afterClearChips + " recent区移除=" + afterClearHead + " 空闲提示恢复=" + idleHintBack);
+      $("#search .icon-btn").click(); await sleep(120);
+    }
+
     if (!(await goHomeViaDrawer())) ok("home.return-via-drawer", false, "回不到首页");
   }
 
