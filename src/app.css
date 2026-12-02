@@ -207,7 +207,9 @@ a { color: var(--accent); }
 }
 .article-body table {
   margin: 0; border-collapse: separate; border-spacing: 0; font-size: 0.88em;
-  border: 1px solid var(--line); border-radius: var(--r-s); overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-s);
+  /* clip (not hidden): rounded-corner trimming that keeps position:sticky working inside */
+  overflow: clip;
 }
 .article-body caption { caption-side: top; font-weight: 700; padding-bottom: 6px; color: var(--c-head); }
 .article-body th, .article-body td {
@@ -220,6 +222,22 @@ a { color: var(--accent); }
   background: var(--surface-2); font-weight: 700; white-space: nowrap;
 }
 .article-body td { min-width: 4.5em; }
+/* frozen first column for pannable sheets: sticky only takes effect when the
+   table actually overflows, so non-scrolling tables are untouched visually.
+   The shadow (not the sticky) is gated on .can-scroll to keep narrow tables
+   pixel-identical. Backgrounds come from the same cell rules as above, so the
+   frozen cell always matches its row (surface, surface-2 header row). */
+.article-body .table-scroll th:first-child,
+.article-body .table-scroll td:first-child { position: sticky; left: 0; }
+.table-scroll.can-scroll th:first-child,
+.table-scroll.can-scroll td:first-child {
+  background-clip: padding-box;
+  box-shadow: 6px 0 6px -4px rgba(31, 35, 42, 0.22);
+}
+:root[data-theme="dark"] .table-scroll.can-scroll th:first-child,
+:root[data-theme="dark"] .table-scroll.can-scroll td:first-child {
+  box-shadow: 8px 0 8px -5px rgba(0, 0, 0, 0.6);
+}
 .flash { animation: flash 1.8s ease-out; }
 @keyframes flash {
   from { background-color: var(--flash); box-shadow: 0 0 0 8px var(--flash); }
@@ -294,7 +312,7 @@ a { color: var(--accent); }
 }
 .list-top b { color: var(--ink); }
 .filter {
-  display: flex; align-items: center; padding: 8px 14px 8px 12px; border-radius: var(--r-full);
+  display: flex; align-items: center; min-height: 44px; padding: 8px 14px 8px 12px; border-radius: var(--r-full);
   border: 1px solid var(--line); background: var(--surface); font-size: 13px; color: var(--ink-2);
   transition: background-color var(--t-1), transform var(--t-1) ease-out;
 }
@@ -377,7 +395,7 @@ body.drawer-open .drawer { transform: none; }
 }
 .guide-drop-btn .chev { width: 16px; height: 16px; margin-left: auto; color: var(--ink-3); flex: none; transition: transform var(--t-2) ease-out; }
 .guide-drop.open .guide-drop-btn .chev { transform: rotate(180deg); }
-.gd-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gd, var(--accent)); flex: none; }
+.gd-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--gd, var(--accent)); flex: none; }
 :root[data-theme="dark"] .gd-dot { background: var(--gd-dark, var(--gd, var(--accent))); }
 .gd-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .guide-drop-list {
@@ -387,7 +405,7 @@ body.drawer-open .drawer { transform: none; }
 }
 .guide-drop.open .guide-drop-list { display: block; animation: pop-in var(--t-2) ease-out; }
 .guide-drop-opt {
-  display: flex; align-items: center; gap: 9px; width: 100%; padding: 11px 12px;
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 11px 12px;
   text-align: left; font-size: 14px; border-radius: var(--r-s);
   transition: background-color var(--t-1);
 }
@@ -474,7 +492,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .sheet h3:first-child { margin-top: 0; }
 .seg { display: flex; padding: 3px; border-radius: 12px; background: var(--surface-2); }
 .seg button {
-  flex: 1; height: 40px; border-radius: 9px; color: var(--ink-2); font-size: 14px;
+  flex: 1; min-height: 44px; border-radius: 9px; color: var(--ink-2); font-size: 14px;
   transition: background-color var(--t-1), color var(--t-1), box-shadow var(--t-1);
 }
 .seg button.active { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: var(--shadow-1); }
@@ -508,7 +526,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
   position: sticky; top: 0; z-index: var(--z-content);
 }
 .subtab {
-  flex: 1 1 auto; min-width: 56px; height: 40px; padding: 0 12px; border-radius: var(--r-full); border: 1px solid var(--line);
+  flex: 1 1 auto; min-width: 56px; min-height: 44px; padding: 0 12px; border-radius: var(--r-full); border: 1px solid var(--line);
   background: var(--surface); color: var(--ink-2); font-size: 14px;
   transition: background-color var(--t-1), color var(--t-1), border-color var(--t-1), transform var(--t-1) ease-out;
 }

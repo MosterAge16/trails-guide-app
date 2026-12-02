@@ -367,15 +367,28 @@ function buildPayload() {
       const ts = $$(".article .table-scroll").find(w => w.scrollWidth - w.clientWidth > 2);
       if (!ts) {
         ok("zero.table-scroll-hint", false, "没有可横向滚动的 .table-scroll");
+        ok("zero.frozen-first-column", false, "没有可横向滚动的 .table-scroll");
       } else {
         const initMore = ts.classList.contains("has-more");
+        // 横滚中：首列 sticky，左缘稳定贴住容器
+        ts.scrollLeft = Math.min(80, ts.scrollWidth);
+        ts.dispatchEvent(new Event("scroll"));
+        await sleep(80);
+        const cell = ts.querySelector("th:first-child, td:first-child");
+        const rectL = cell ? Math.round(cell.getBoundingClientRect().left) : -999;
+        const boxL = Math.round(ts.getBoundingClientRect().left);
+        const frozenOk = cell && Math.abs(rectL - boxL) <= 2;
         ts.scrollLeft = ts.scrollWidth;
         ts.dispatchEvent(new Event("scroll"));
         await sleep(80);
         const endMore = ts.classList.contains("has-more");
+        const endL = cell ? Math.round(cell.getBoundingClientRect().left) : -999;
+        const frozenEnd = cell && Math.abs(endL - boxL) <= 2;
         ok("zero.table-scroll-hint", initMore && !endMore,
           "scrollWidth=" + ts.scrollWidth + " clientWidth=" + ts.clientWidth +
           " 初始has-more=" + initMore + " 滚底has-more=" + endMore);
+        ok("zero.frozen-first-column", frozenOk && frozenEnd,
+          "滚中left=" + rectL + " 滚底left=" + endL + " 容器left=" + boxL + " (±2px)");
       }
     }
     await goHomeViaDrawer();
@@ -389,6 +402,11 @@ function buildPayload() {
     await clickTab("笔记");
     const azTabs = (window.NOTES[AZURE.id] || { tabs: [] }).tabs;
     const subtabCount = $$(".subtabs .subtab").length;
+    // 触控目标 ≥44px：笔记页的 subtab 与 filter（可见态计算高）
+    const touchH = $$(".subtabs .subtab, .list-top .filter").map(el => Math.round(el.getBoundingClientRect().height));
+    const touchOk = touchH.length >= 2 && touchH.every(hh => hh >= 44);
+    ok("touch.subtab-filter-44", touchOk,
+      "subtab+filter高=" + touchH.join("/") + "px (共" + touchH.length + "个)");
     const row = $$(".nentry .nrow").find(r => r.querySelector(".chev"));
     if (!row || subtabCount !== azTabs.length) {
       ok("notes.azure-expand-collapse", false,
@@ -477,14 +495,26 @@ function buildPayload() {
     if (!ddBtn) {
       ok("drawer.cs4-guide-drop-aria", false, "没有作品下拉框");
       ok("drawer.cs4-esc-guide-drop", false, "没有作品下拉框");
+      ok("drawer.cs4-drop-aria-controls", false, "没有作品下拉框");
+      ok("touch.drop-opt-44", false, "没有作品下拉框");
     } else {
       ddBtn.click(); await sleep(120);
       const openState = ddBtn.getAttribute("aria-expanded") === "true" &&
         !!$(".drawer .guide-drop.open");
+      // 触控目标 ≥44px：抽屉下拉选项（展开态测量）
+      const optH = Math.round($(".drawer .guide-drop-opt").getBoundingClientRect().height);
+      ok("touch.drop-opt-44", optH >= 44, "下拉选项高=" + optH + "px");
       ddBtn.click(); await sleep(120);
       const closedState = ddBtn.getAttribute("aria-expanded") === "false" &&
         !$(".drawer .guide-drop.open");
       ok("drawer.cs4-guide-drop-aria", openState && closedState, "开=" + openState + " 合=" + closedState);
+
+      // aria-controls 指向的节点存在（listbox 模式）
+      const ctrlId = ddBtn.getAttribute("aria-controls");
+      const ctrlEl = ctrlId && document.getElementById(ctrlId);
+      const optCount = ctrlEl ? ctrlEl.querySelectorAll('[role="option"]').length : 0;
+      ok("drawer.cs4-drop-aria-controls", !!ctrlEl && optCount === GUIDES.length,
+        "aria-controls=" + (ctrlId || "无") + " 节点=" + (ctrlEl ? "有" : "无") + " option数=" + optCount + "/" + GUIDES.length);
 
       ddBtn.click(); await sleep(120);
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -525,6 +555,10 @@ function buildPayload() {
   };
   try {
     await openSettings();
+    // 触控目标 ≥44px：设置面板 seg 分段按钮（可见态计算高）
+    const segH = $$("#settings .seg button").map(el => Math.round(el.getBoundingClientRect().height));
+    ok("touch.seg-44", segH.length >= 2 && segH.every(hh => hh >= 44),
+      "seg按钮高=" + segH.join("/") + "px (共" + segH.length + "个)");
     const hasCloseBtn = !!$("#settings .sheet-close");
     if (hasCloseBtn) $("#settings .sheet-close").click();
     await sleep(140);

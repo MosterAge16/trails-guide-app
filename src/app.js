@@ -289,7 +289,9 @@
 
   function syncTableScroll(root) {
     $$(".table-scroll", root).forEach(w => {
-      w.classList.toggle("has-more", w.scrollWidth - w.scrollLeft - w.clientWidth > 2);
+      const canScroll = w.scrollWidth - w.clientWidth > 2;
+      w.classList.toggle("can-scroll", canScroll);
+      w.classList.toggle("has-more", canScroll && w.scrollWidth - w.scrollLeft - w.clientWidth > 2);
     });
   }
 
@@ -644,6 +646,7 @@
         class: "guide-drop-btn",
         "aria-label": "切换作品",
         "aria-expanded": "false",
+        "aria-controls": "guide-drop-list",
         onclick: event => {
           event.stopPropagation();
           dd.classList.toggle("open");
@@ -653,9 +656,11 @@
         h("span", { class: "gd-dot", style: "--gd:" + g.color + ";--gd-dark:" + g.colorDark }),
         h("span", { class: "gd-label", text: g.game + " · " + g.name }),
         icon("chevron-down", "chev"));
-      const list = h("div", { class: "guide-drop-list" });
+      const list = h("div", { class: "guide-drop-list", id: "guide-drop-list", role: "listbox", "aria-label": "选择作品" });
       GUIDES.forEach(x => list.append(h("button", {
         class: "guide-drop-opt" + (x.id === g.id ? " active" : ""),
+        role: "option",
+        "aria-selected": x.id === g.id ? "true" : "false",
         onclick: () => {
           dd.classList.remove("open");
           btn.setAttribute("aria-expanded", "false");
